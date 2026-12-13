@@ -29,3 +29,11 @@ allow mtk_hal_power mtk_powerhal_data_file dir { read open getattr search }
 allow mtk_hal_power mtk_powerhal_data_file file { read open getattr map }
 allow mtk_hal_power vendor_data_file dir { read open getattr search }
 allow mtk_hal_power vendor_data_file file { read open getattr map }
+
+allow hal_power_default vendor_file dir { read open getattr search }
+allow hal_power_default vendor_file file { read open getattr map execute execute_no_trans }
+allow hal_power_default hal_power_default_exec file { execute execute_no_trans read open getattr map }
+allow hal_power_default mtk_powerhal_data_file dir { read open getattr search }
+allow hal_power_default mtk_powerhal_data_file file { read open getattr map }
+allow hal_power_default vendor_data_file dir { read open getattr search }
+allow hal_power_default vendor_data_file file { read open getattr map }

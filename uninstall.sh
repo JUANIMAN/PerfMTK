@@ -1,8 +1,17 @@
 #!/system/bin/sh
 
-# Terminate running PerfMTK Daemon
-killall perfmtkd 2>/dev/null
-pkill -9 perfmtkd 2>/dev/null
+# Terminate running PerfMTK Daemon cleanly before SIGKILL fallback
+if pidof perfmtkd >/dev/null 2>&1; then
+  killall perfmtkd 2>/dev/null
+  waited=0
+  while pidof perfmtkd >/dev/null 2>&1 && [ "$waited" -lt 20 ]; do
+    sleep 0.1
+    waited=$((waited + 1))
+  done
+  if pidof perfmtkd >/dev/null 2>&1; then
+    pkill -9 perfmtkd 2>/dev/null
+  fi
+fi
 
 # Clean up symlinks in root PATH
 rm -f /data/adb/ksu/bin/perfmtk /data/adb/ksu/bin/thermal_limit 2>/dev/null
@@ -27,7 +36,7 @@ done
 rm -rf /data/adb/perfmtk_backup 2>/dev/null
 
 # Clean up PerfMTK PowerHAL overlay and shared gate
-if grep -q " /vendor/bin/hw overlay " /proc/mounts 2>/dev/null; then
+if grep -q " /vendor/bin/hw overlay .*lowerdir=/dev/.perfmtk_pwr/hw:" /proc/mounts 2>/dev/null; then
   umount /vendor/bin/hw 2>/dev/null || umount -l /vendor/bin/hw 2>/dev/null || true
 fi
 rm -f /data/vendor/powerhal/.perfmtk_gate

@@ -4,10 +4,14 @@
 MODDIR=${0%/*}
 
 TARGET_DIR="/vendor/bin/hw"
-# MediaTek AIDL PowerHAL candidates (Android 14+).
+# MediaTek AIDL (Android 14+) and HIDL (Android 12-15) PowerHAL candidates.
 TARGET_CANDIDATES="
 vendor.mediatek.hardware.mtkpower-service.mediatek
 vendor.mediatek.hardware.mtkpower-service
+vendor.mediatek.hardware.mtkpower@1.0-service.mediatek
+vendor.mediatek.hardware.mtkpower@1.0-service
+vendor.mediatek.hardware.mtkpower@1.2-service
+vendor.mediatek.hardware.mtkpower@1.1-service
 "
 TARGET_NAME=""
 TARGET_BIN=""
@@ -22,7 +26,7 @@ GATE_DIR="/data/vendor/powerhal"
 ACTION="${1:-mount}"
 
 is_overlay_mounted() {
-  grep -q " $TARGET_DIR overlay " /proc/mounts 2>/dev/null
+  grep -q " $TARGET_DIR overlay .*lowerdir=$STAGE_LOWER:" /proc/mounts 2>/dev/null
 }
 
 umount_powerhook_overlay() {
@@ -31,7 +35,7 @@ umount_powerhook_overlay() {
     umount "$TARGET_DIR" 2>/dev/null || umount -l "$TARGET_DIR" 2>/dev/null || break
     tries=$((tries + 1))
   done
-  rm -rf "$STAGE_LOWER" 2>/dev/null
+  rm -rf "$STAGE_LOWER" "$STAGE_ROOT/up" "$STAGE_ROOT/work" 2>/dev/null
   rm -f "$STAGE_TARGET_FILE" 2>/dev/null
 }
 
@@ -81,11 +85,21 @@ read_selinux_ctx() {
   esac
 }
 
+read_elf_class() {
+  local bin="$1"
+  [ -r "$bin" ] || return 1
+  local cls=""
+  cls="$(od -An -tx1 -j4 -N1 "$bin" 2>/dev/null | tr -cd '0-9a-fA-F')"
+  [ -n "$cls" ] || return 1
+  echo "$cls"
+  return 0
+}
+
 mount_powerhook_overlay() {
-  # Guard: only mount on Android 14+ (SDK >= 34) with a tested AIDL PowerHAL binary.
+  # Guard: only mount on Android 12+ (SDK >= 31) with a tested AIDL/HIDL PowerHAL binary.
   local sdk
   sdk="$(getprop ro.build.version.sdk 2>/dev/null | tr -cd '[:digit:]')"
-  [ -n "$sdk" ] && [ "$sdk" -ge 34 ] || return 0
+  [ -n "$sdk" ] && [ "$sdk" -ge 31 ] || return 0
 
   # Unmount any existing overlay first so we always read the pure underlying vendor binary.
   if is_overlay_mounted || has_any_orig_binary; then
@@ -98,17 +112,29 @@ mount_powerhook_overlay() {
   TARGET_ORIG="$TARGET_DIR/$TARGET_NAME.orig"
 
   [ -x "$TARGET_BIN" ] || return 0
+  [ -f "$MODDIR/perfmtk_powerwrap" ] && [ -f "$MODDIR/$HOOK_NAME" ] || return 0
 
   # Anti-loop fuse: refuse to snapshot a binary that already embeds PERFMTK_PWR_WRAPPED.
   if grep -q "PERFMTK_PWR_WRAPPED" "$TARGET_BIN" 2>/dev/null; then
     return 1
   fi
 
+  # Boot-time ELF-class safety check (fail-closed against OTAs or missing class info)
+  local target_cls hook_cls wrap_cls
+  target_cls="$(read_elf_class "$TARGET_BIN")"
+  hook_cls="$(read_elf_class "$MODDIR/$HOOK_NAME")"
+  wrap_cls="$(read_elf_class "$MODDIR/perfmtk_powerwrap")"
+  if [ -z "$target_cls" ] || [ -z "$hook_cls" ] || [ -z "$wrap_cls" ] || \
+     [ "$target_cls" != "$hook_cls" ] || [ "$target_cls" != "$wrap_cls" ]; then
+    log -t PerfMTK-PowerHook "ELF class mismatch or unreadable (target=$target_cls hook=$hook_cls wrap=$wrap_cls); skipping overlay" 2>/dev/null || true
+    return 0
+  fi
+
   local dir_ctx bin_ctx
   dir_ctx="$(read_selinux_ctx "$TARGET_DIR" "u:object_r:vendor_file:s0")"
   bin_ctx="$(read_selinux_ctx "$TARGET_BIN" "u:object_r:mtk_hal_power_exec:s0")"
 
-  mkdir -p "$STAGE_ROOT" "$STAGE_LOWER" "$GATE_DIR" 2>/dev/null || true
+  mkdir -p "$STAGE_ROOT" "$STAGE_LOWER" 2>/dev/null || true
   if [ -d "$GATE_DIR" ]; then
     rm -f "$STAGE_ROOT/.perfmtk_gate" 2>/dev/null || true
   fi
@@ -147,6 +173,7 @@ mount_powerhook_overlay() {
     return 0
   fi
 
+  rm -rf "$STAGE_LOWER" "$STAGE_ROOT/up" "$STAGE_ROOT/work" 2>/dev/null || true
   rm -f "$STAGE_TARGET_FILE" 2>/dev/null || true
   return 1
 }
