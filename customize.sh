@@ -405,23 +405,25 @@ restore_config() {
     fi
   fi
 
-  # Migrate unmodified 8GB performance VM presets to zRAM-friendly gaming defaults (60/35/500/50)
+  # Migrate unmodified 8GB performance VM presets to refault-resistant gaming defaults (60/100/1000/60)
   if [ "${total_ram_mb:-0}" -gt 0 ] && [ "$total_ram_mb" -le 8192 ]; then
     for perf_conf in "$config_dir/profiles/performance.conf" "$config_dir/performance.conf"; do
       [ -f "$perf_conf" ] || continue
-      if (grep -q '^SWAPPINESS=50$' "$perf_conf" 2>/dev/null && grep -q '^WATERMARK_SCALE_FACTOR=60$' "$perf_conf" 2>/dev/null && grep -q '^MGLRU_MIN_TTL_MS=1000$' "$perf_conf" 2>/dev/null && grep -q '^VFS_CACHE_PRESSURE=80$' "$perf_conf" 2>/dev/null) || \
+      if (grep -q '^SWAPPINESS=20$' "$perf_conf" 2>/dev/null && grep -q '^WATERMARK_SCALE_FACTOR=35$' "$perf_conf" 2>/dev/null && grep -q '^MGLRU_MIN_TTL_MS=0$' "$perf_conf" 2>/dev/null && grep -q '^VFS_CACHE_PRESSURE=100$' "$perf_conf" 2>/dev/null) || \
+         (grep -q '^SWAPPINESS=50$' "$perf_conf" 2>/dev/null && grep -q '^WATERMARK_SCALE_FACTOR=60$' "$perf_conf" 2>/dev/null && grep -q '^MGLRU_MIN_TTL_MS=1000$' "$perf_conf" 2>/dev/null && grep -q '^VFS_CACHE_PRESSURE=80$' "$perf_conf" 2>/dev/null) || \
          (grep -q '^SWAPPINESS=30$' "$perf_conf" 2>/dev/null && grep -q '^WATERMARK_SCALE_FACTOR=40$' "$perf_conf" 2>/dev/null && grep -q '^MGLRU_MIN_TTL_MS=500$' "$perf_conf" 2>/dev/null && grep -q '^VFS_CACHE_PRESSURE=60$' "$perf_conf" 2>/dev/null) || \
          (grep -q '^SWAPPINESS=25$' "$perf_conf" 2>/dev/null && grep -q '^WATERMARK_SCALE_FACTOR=35$' "$perf_conf" 2>/dev/null && grep -q '^MGLRU_MIN_TTL_MS=500$' "$perf_conf" 2>/dev/null && grep -q '^VFS_CACHE_PRESSURE=50$' "$perf_conf" 2>/dev/null) || \
+         (grep -q '^SWAPPINESS=60$' "$perf_conf" 2>/dev/null && grep -q '^WATERMARK_SCALE_FACTOR=35$' "$perf_conf" 2>/dev/null && grep -q '^MGLRU_MIN_TTL_MS=500$' "$perf_conf" 2>/dev/null && grep -q '^VFS_CACHE_PRESSURE=50$' "$perf_conf" 2>/dev/null) || \
          (grep -q '^SWAPPINESS=5$' "$perf_conf" 2>/dev/null && grep -q '^WATERMARK_SCALE_FACTOR=20$' "$perf_conf" 2>/dev/null && grep -q '^MGLRU_MIN_TTL_MS=2000$' "$perf_conf" 2>/dev/null && grep -q '^VFS_CACHE_PRESSURE=50$' "$perf_conf" 2>/dev/null); then
         sed -i \
           -e 's/^SWAPPINESS=.*$/SWAPPINESS=60/' \
-          -e 's/^WATERMARK_SCALE_FACTOR=.*$/WATERMARK_SCALE_FACTOR=35/' \
-          -e 's/^MGLRU_MIN_TTL_MS=.*$/MGLRU_MIN_TTL_MS=500/' \
-          -e 's/^VFS_CACHE_PRESSURE=.*$/VFS_CACHE_PRESSURE=50/' \
+          -e 's/^WATERMARK_SCALE_FACTOR=.*$/WATERMARK_SCALE_FACTOR=100/' \
+          -e 's/^MGLRU_MIN_TTL_MS=.*$/MGLRU_MIN_TTL_MS=1000/' \
+          -e 's/^VFS_CACHE_PRESSURE=.*$/VFS_CACHE_PRESSURE=60/' \
           "$perf_conf" 2>/dev/null || true
         log_info \
-          "Migrando ajustes VM de performance a valores zRAM gaming (60/35/500/50)..." \
-          "Migrating performance VM preset to zRAM-friendly gaming defaults (60/35/500/50)..."
+          "Migrando ajustes VM de performance a valores gaming anti-refault (60/100/1000/60)..." \
+          "Migrating performance VM preset to refault-resistant gaming defaults (60/100/1000/60)..."
       fi
     done
   fi
