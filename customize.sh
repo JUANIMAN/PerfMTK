@@ -442,16 +442,23 @@ restore_config() {
   fi
 }
 
-# Check whether the device supports the PowerHook AIDL overlay (Android 14+ & matching ELF ABI)
-is_powerhook_compatible() {
+# Resolve PowerHAL binary & matching ELF ABI (Android 12+ AIDL & HIDL, 32-bit or 64-bit)
+POWERHOOK_ABI=""
+POWERHOOK_TARGET=""
+
+resolve_powerhook_abi() {
   local sdk
   sdk=$(getprop ro.build.version.sdk 2>/dev/null | tr -cd '[:digit:]')
-  [ -n "$sdk" ] && [ "$sdk" -ge 34 ] || return 1
+  [ -n "$sdk" ] && [ "$sdk" -ge 31 ] || return 1
 
   local bin="" cand
   for cand in \
     /vendor/bin/hw/vendor.mediatek.hardware.mtkpower-service.mediatek \
-    /vendor/bin/hw/vendor.mediatek.hardware.mtkpower-service; do
+    /vendor/bin/hw/vendor.mediatek.hardware.mtkpower-service \
+    /vendor/bin/hw/vendor.mediatek.hardware.mtkpower@1.0-service.mediatek \
+    /vendor/bin/hw/vendor.mediatek.hardware.mtkpower@1.0-service \
+    /vendor/bin/hw/vendor.mediatek.hardware.mtkpower@1.2-service \
+    /vendor/bin/hw/vendor.mediatek.hardware.mtkpower@1.1-service; do
     if [ -x "$cand" ]; then
       bin="$cand"
       break
@@ -459,17 +466,20 @@ is_powerhook_compatible() {
   done
   [ -n "$bin" ] || return 1
 
-  # Verify ELF bitness matches module ABI (02=64-bit arm64-v8a, 01=32-bit armeabi-v7a)
-  local elf_class
+  # Match ELF bitness of the PowerHAL binary (02=64-bit arm64-v8a, 01=32-bit armeabi-v7a)
+  # Cross-ABI PerfMtkPowerGate (264 bytes) lets a 32-bit HIDL HAL safely share memory with 64-bit perfmtkd.
+  local elf_class=""
   elf_class=$(od -An -tx1 -j4 -N1 "$bin" 2>/dev/null | tr -cd '0-9a-fA-F')
-  if [ -n "$elf_class" ]; then
-    case "$ABI" in
-      arm64-v8a)   [ "$elf_class" = "02" ] || return 1 ;;
-      armeabi-v7a) [ "$elf_class" = "01" ] || return 1 ;;
-      *)           return 1 ;;
-    esac
+  if [ "$elf_class" = "02" ]; then
+    [ "$ABI" = "arm64-v8a" ] || return 1
+    POWERHOOK_ABI="arm64-v8a"
+  elif [ "$elf_class" = "01" ]; then
+    POWERHOOK_ABI="armeabi-v7a"
+  else
+    POWERHOOK_ABI="$ABI"
   fi
 
+  POWERHOOK_TARGET="${bin##*/}"
   return 0
 }
 
@@ -566,20 +576,20 @@ EOF
     mv "$MODPATH/app_profiles.conf" "$MODPATH/config/app_profiles.conf"
   fi
 
-  # Cleanup common architectures directory (only install PowerHook on verified Android 14+ AIDL PowerHAL)
-  if is_powerhook_compatible && \
-     [ -f "$MODPATH/common/$ABI/perfmtk_powerwrap" ] && \
-     [ -f "$MODPATH/common/$ABI/libperfmtk_powerhook.so" ]; then
-    mv "$MODPATH/common/$ABI/perfmtk_powerwrap" "$MODPATH/perfmtk_powerwrap"
-    mv "$MODPATH/common/$ABI/libperfmtk_powerhook.so" "$MODPATH/libperfmtk_powerhook.so"
+  # Cleanup common architectures directory (install PowerHook matching PowerHAL AIDL/HIDL ELF ABI)
+  if resolve_powerhook_abi && \
+     [ -f "$MODPATH/common/$POWERHOOK_ABI/perfmtk_powerwrap" ] && \
+     [ -f "$MODPATH/common/$POWERHOOK_ABI/libperfmtk_powerhook.so" ]; then
+    mv "$MODPATH/common/$POWERHOOK_ABI/perfmtk_powerwrap" "$MODPATH/perfmtk_powerwrap"
+    mv "$MODPATH/common/$POWERHOOK_ABI/libperfmtk_powerhook.so" "$MODPATH/libperfmtk_powerhook.so"
     log_info \
-      "PowerHook instalado (PowerHAL AIDL Android 14+ detectado)." \
-      "PowerHook installed (Android 14+ AIDL PowerHAL detected)."
+      "PowerHook instalado ($POWERHOOK_TARGET | ABI: $POWERHOOK_ABI)." \
+      "PowerHook installed ($POWERHOOK_TARGET | ABI: $POWERHOOK_ABI)."
   else
     rm -f "$MODPATH/powerhook-setup.sh" "$MODPATH/perfmtk_powerwrap" "$MODPATH/libperfmtk_powerhook.so"
     log_info \
-      "PowerHook omitido (requiere Android 14+ con PowerHAL AIDL)." \
-      "PowerHook skipped (requires Android 14+ with AIDL PowerHAL)."
+      "PowerHook omitido (requiere Android 12+ con PowerHAL MediaTek AIDL/HIDL)." \
+      "PowerHook skipped (requires Android 12+ with MediaTek AIDL/HIDL PowerHAL)."
   fi
 
   rm -rf "$MODPATH/common"

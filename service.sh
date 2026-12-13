@@ -38,19 +38,19 @@ done
 if [ -d /proc/ppm ]; then
   write /proc/ppm/enabled 1
 
-  DEVICE=$(getprop ro.product.device)
-  case "$DEVICE" in
-    begonia | begoniain)
-      for i in 3 4 5; do
-        write /proc/ppm/policy_status $i 0
-      done
-      ;;
-    *)
-      for i in 2 3 4; do
-        write /proc/ppm/policy_status $i 0
-      done
-      ;;
-  esac
+  if [ -r /proc/ppm/policy_status ]; then
+    awk '
+      /^\[[0-9]+\]/ && /enabled/ {
+        if ($0 ~ /PPM_POLICY_(SYS_BOOST|USER_LIMIT|FORCE_LIMIT|PWR_THRO)/) {
+          idx = $1
+          gsub(/^\[|\].*/, "", idx)
+          if (idx ~ /^[0-9]+$/) print idx
+        }
+      }
+    ' /proc/ppm/policy_status 2>/dev/null | while IFS= read -r idx; do
+      [ -n "$idx" ] && write /proc/ppm/policy_status "$idx 0"
+    done
+  fi
 
   if [ -d /sys/devices/system/cpu/cpufreq/policy0 ]; then
     if [ -d /sys/devices/system/cpu/cpufreq/policy4 ]; then
