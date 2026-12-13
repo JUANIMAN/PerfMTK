@@ -20,6 +20,8 @@ HOOK_NAME="libperfmtk_powerhook.so"
 
 THERMAL_CANDIDATES="
 android.hardware.thermal-service.mediatek
+android.hardware.thermal-service.mtk
+android.hardware.thermal-service
 android.hardware.thermal@2.0-service.mtk
 android.hardware.thermal@1.0-service
 "
