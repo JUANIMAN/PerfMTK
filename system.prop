@@ -25,3 +25,4 @@ sys.perfmtk.thermal_state=enabled
 persist.sys.mms.use_integrated_memory_reclaim=false
 persist.sys.imr.memfree.limit=0
 persist.sys.mmms.switch=false
+persist.sys.mmms.cwpm.enable=false

@@ -405,41 +405,44 @@ restore_config() {
     fi
   fi
 
-  # Migrate unmodified 8GB performance VM presets to low-thrash gaming defaults (5/20/2000/50):
-  #   - older legacy preset:  50/60/1000/80
-  #   - transitional preset:  30/40/500/60
+  # Migrate unmodified 8GB performance VM presets to zRAM-friendly gaming defaults (60/35/500/50)
   if [ "${total_ram_mb:-0}" -gt 0 ] && [ "$total_ram_mb" -le 8192 ]; then
     for perf_conf in "$config_dir/profiles/performance.conf" "$config_dir/performance.conf"; do
       [ -f "$perf_conf" ] || continue
-      if grep -q '^SWAPPINESS=50$' "$perf_conf" 2>/dev/null && \
-         grep -q '^WATERMARK_SCALE_FACTOR=60$' "$perf_conf" 2>/dev/null && \
-         grep -q '^MGLRU_MIN_TTL_MS=1000$' "$perf_conf" 2>/dev/null && \
-         grep -q '^VFS_CACHE_PRESSURE=80$' "$perf_conf" 2>/dev/null; then
+      if (grep -q '^SWAPPINESS=50$' "$perf_conf" 2>/dev/null && grep -q '^WATERMARK_SCALE_FACTOR=60$' "$perf_conf" 2>/dev/null && grep -q '^MGLRU_MIN_TTL_MS=1000$' "$perf_conf" 2>/dev/null && grep -q '^VFS_CACHE_PRESSURE=80$' "$perf_conf" 2>/dev/null) || \
+         (grep -q '^SWAPPINESS=30$' "$perf_conf" 2>/dev/null && grep -q '^WATERMARK_SCALE_FACTOR=40$' "$perf_conf" 2>/dev/null && grep -q '^MGLRU_MIN_TTL_MS=500$' "$perf_conf" 2>/dev/null && grep -q '^VFS_CACHE_PRESSURE=60$' "$perf_conf" 2>/dev/null) || \
+         (grep -q '^SWAPPINESS=25$' "$perf_conf" 2>/dev/null && grep -q '^WATERMARK_SCALE_FACTOR=35$' "$perf_conf" 2>/dev/null && grep -q '^MGLRU_MIN_TTL_MS=500$' "$perf_conf" 2>/dev/null && grep -q '^VFS_CACHE_PRESSURE=50$' "$perf_conf" 2>/dev/null) || \
+         (grep -q '^SWAPPINESS=5$' "$perf_conf" 2>/dev/null && grep -q '^WATERMARK_SCALE_FACTOR=20$' "$perf_conf" 2>/dev/null && grep -q '^MGLRU_MIN_TTL_MS=2000$' "$perf_conf" 2>/dev/null && grep -q '^VFS_CACHE_PRESSURE=50$' "$perf_conf" 2>/dev/null); then
         sed -i \
-          -e 's/^SWAPPINESS=50$/SWAPPINESS=5/' \
-          -e 's/^WATERMARK_SCALE_FACTOR=60$/WATERMARK_SCALE_FACTOR=20/' \
-          -e 's/^MGLRU_MIN_TTL_MS=1000$/MGLRU_MIN_TTL_MS=2000/' \
-          -e 's/^VFS_CACHE_PRESSURE=80$/VFS_CACHE_PRESSURE=50/' \
+          -e 's/^SWAPPINESS=.*$/SWAPPINESS=60/' \
+          -e 's/^WATERMARK_SCALE_FACTOR=.*$/WATERMARK_SCALE_FACTOR=35/' \
+          -e 's/^MGLRU_MIN_TTL_MS=.*$/MGLRU_MIN_TTL_MS=500/' \
+          -e 's/^VFS_CACHE_PRESSURE=.*$/VFS_CACHE_PRESSURE=50/' \
           "$perf_conf" 2>/dev/null || true
         log_info \
-          "Migrando ajustes VM de performance (preset legado) a valores gaming 8GB (5/20/2000/50)..." \
-          "Migrating legacy performance VM preset to 8GB gaming defaults (5/20/2000/50)..."
-      elif grep -q '^SWAPPINESS=30$' "$perf_conf" 2>/dev/null && \
-           grep -q '^WATERMARK_SCALE_FACTOR=40$' "$perf_conf" 2>/dev/null && \
-           grep -q '^MGLRU_MIN_TTL_MS=500$' "$perf_conf" 2>/dev/null && \
-           grep -q '^VFS_CACHE_PRESSURE=60$' "$perf_conf" 2>/dev/null; then
-        sed -i \
-          -e 's/^SWAPPINESS=30$/SWAPPINESS=5/' \
-          -e 's/^WATERMARK_SCALE_FACTOR=40$/WATERMARK_SCALE_FACTOR=20/' \
-          -e 's/^MGLRU_MIN_TTL_MS=500$/MGLRU_MIN_TTL_MS=2000/' \
-          -e 's/^VFS_CACHE_PRESSURE=60$/VFS_CACHE_PRESSURE=50/' \
-          "$perf_conf" 2>/dev/null || true
-        log_info \
-          "Migrando ajustes VM de performance a valores gaming 8GB (5/20/2000/50)..." \
-          "Migrating performance VM preset to 8GB gaming defaults (5/20/2000/50)..."
+          "Migrando ajustes VM de performance a valores zRAM gaming (60/35/500/50)..." \
+          "Migrating performance VM preset to zRAM-friendly gaming defaults (60/35/500/50)..."
       fi
     done
   fi
+
+  # Migrate unmodified legacy balanced VM presets to stock zRAM retention defaults (100/50/0/0/100)
+  for bal_conf in "$config_dir/profiles/balanced.conf" "$config_dir/balanced.conf"; do
+    [ -f "$bal_conf" ] || continue
+    if (grep -q '^SWAPPINESS=60$' "$bal_conf" 2>/dev/null || grep -q '^SWAPPINESS=50$' "$bal_conf" 2>/dev/null) && \
+       grep -q '^MGLRU_MIN_TTL_MS=500$' "$bal_conf" 2>/dev/null; then
+      sed -i \
+        -e 's/^SWAPPINESS=.*$/SWAPPINESS=100/' \
+        -e 's/^WATERMARK_SCALE_FACTOR=.*$/WATERMARK_SCALE_FACTOR=50/' \
+        -e 's/^MGLRU_MIN_TTL_MS=.*$/MGLRU_MIN_TTL_MS=0/' \
+        -e 's/^COMPACTION_PROACTIVENESS=.*$/COMPACTION_PROACTIVENESS=0/' \
+        -e 's/^VFS_CACHE_PRESSURE=.*$/VFS_CACHE_PRESSURE=100/' \
+        "$bal_conf" 2>/dev/null || true
+      log_info \
+        "Migrando ajustes VM de balanced a valores óptimos de retención zRAM..." \
+        "Migrating balanced VM preset to zRAM retention defaults..."
+    fi
+  done
 }
 
 # Resolve PowerHAL / ThermalHAL binaries & matching ELF ABI (Android 12+, 32-bit or 64-bit)
