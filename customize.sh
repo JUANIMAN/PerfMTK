@@ -442,23 +442,19 @@ restore_config() {
   fi
 }
 
-# Resolve PowerHAL binary & matching ELF ABI (Android 12+ AIDL & HIDL, 32-bit or 64-bit)
+# Resolve PowerHAL / ThermalHAL binaries & matching ELF ABI (Android 12+, 32-bit or 64-bit)
 POWERHOOK_ABI=""
 POWERHOOK_TARGET=""
+THERMALHOOK_ABI=""
+THERMALHOOK_TARGET=""
 
-resolve_powerhook_abi() {
+resolve_binary_elf_abi() {
   local sdk
   sdk=$(getprop ro.build.version.sdk 2>/dev/null | tr -cd '[:digit:]')
   [ -n "$sdk" ] && [ "$sdk" -ge 31 ] || return 1
 
   local bin="" cand
-  for cand in \
-    /vendor/bin/hw/vendor.mediatek.hardware.mtkpower-service.mediatek \
-    /vendor/bin/hw/vendor.mediatek.hardware.mtkpower-service \
-    /vendor/bin/hw/vendor.mediatek.hardware.mtkpower@1.0-service.mediatek \
-    /vendor/bin/hw/vendor.mediatek.hardware.mtkpower@1.0-service \
-    /vendor/bin/hw/vendor.mediatek.hardware.mtkpower@1.2-service \
-    /vendor/bin/hw/vendor.mediatek.hardware.mtkpower@1.1-service; do
+  for cand in $1; do
     if [ -x "$cand" ]; then
       bin="$cand"
       break
@@ -466,20 +462,46 @@ resolve_powerhook_abi() {
   done
   [ -n "$bin" ] || return 1
 
-  # Match ELF bitness of the PowerHAL binary (02=64-bit arm64-v8a, 01=32-bit armeabi-v7a)
-  # Cross-ABI PerfMtkPowerGate (264 bytes) lets a 32-bit HIDL HAL safely share memory with 64-bit perfmtkd.
   local elf_class=""
   elf_class=$(od -An -tx1 -j4 -N1 "$bin" 2>/dev/null | tr -cd '0-9a-fA-F')
   if [ "$elf_class" = "02" ]; then
     [ "$ABI" = "arm64-v8a" ] || return 1
-    POWERHOOK_ABI="arm64-v8a"
+    RESOLVED_HAL_ABI="arm64-v8a"
   elif [ "$elf_class" = "01" ]; then
-    POWERHOOK_ABI="armeabi-v7a"
+    RESOLVED_HAL_ABI="armeabi-v7a"
   else
-    POWERHOOK_ABI="$ABI"
+    RESOLVED_HAL_ABI="$ABI"
   fi
+  RESOLVED_HAL_TARGET="${bin##*/}"
+  return 0
+}
 
-  POWERHOOK_TARGET="${bin##*/}"
+resolve_powerhook_abi() {
+  RESOLVED_HAL_ABI=""
+  RESOLVED_HAL_TARGET=""
+  resolve_binary_elf_abi "
+    /vendor/bin/hw/vendor.mediatek.hardware.mtkpower-service.mediatek
+    /vendor/bin/hw/vendor.mediatek.hardware.mtkpower-service
+    /vendor/bin/hw/vendor.mediatek.hardware.mtkpower@1.0-service.mediatek
+    /vendor/bin/hw/vendor.mediatek.hardware.mtkpower@1.0-service
+    /vendor/bin/hw/vendor.mediatek.hardware.mtkpower@1.2-service
+    /vendor/bin/hw/vendor.mediatek.hardware.mtkpower@1.1-service
+  " || return 1
+  POWERHOOK_ABI="$RESOLVED_HAL_ABI"
+  POWERHOOK_TARGET="$RESOLVED_HAL_TARGET"
+  return 0
+}
+
+resolve_thermalhook_abi() {
+  RESOLVED_HAL_ABI=""
+  RESOLVED_HAL_TARGET=""
+  resolve_binary_elf_abi "
+    /vendor/bin/hw/android.hardware.thermal-service.mediatek
+    /vendor/bin/hw/android.hardware.thermal@2.0-service.mtk
+    /vendor/bin/hw/android.hardware.thermal@1.0-service
+  " || return 1
+  THERMALHOOK_ABI="$RESOLVED_HAL_ABI"
+  THERMALHOOK_TARGET="$RESOLVED_HAL_TARGET"
   return 0
 }
 
@@ -576,20 +598,39 @@ EOF
     mv "$MODPATH/app_profiles.conf" "$MODPATH/config/app_profiles.conf"
   fi
 
-  # Cleanup common architectures directory (install PowerHook matching PowerHAL AIDL/HIDL ELF ABI)
+  # Cleanup common architectures directory (install PowerHook & ThermalHook matching HAL ELF ABI)
+  local any_hal_hook=0
   if resolve_powerhook_abi && \
      [ -f "$MODPATH/common/$POWERHOOK_ABI/perfmtk_powerwrap" ] && \
      [ -f "$MODPATH/common/$POWERHOOK_ABI/libperfmtk_powerhook.so" ]; then
     mv "$MODPATH/common/$POWERHOOK_ABI/perfmtk_powerwrap" "$MODPATH/perfmtk_powerwrap"
     mv "$MODPATH/common/$POWERHOOK_ABI/libperfmtk_powerhook.so" "$MODPATH/libperfmtk_powerhook.so"
+    any_hal_hook=1
     log_info \
       "PowerHook instalado ($POWERHOOK_TARGET | ABI: $POWERHOOK_ABI)." \
       "PowerHook installed ($POWERHOOK_TARGET | ABI: $POWERHOOK_ABI)."
   else
-    rm -f "$MODPATH/powerhook-setup.sh" "$MODPATH/perfmtk_powerwrap" "$MODPATH/libperfmtk_powerhook.so"
+    rm -f "$MODPATH/perfmtk_powerwrap" "$MODPATH/libperfmtk_powerhook.so"
     log_info \
       "PowerHook omitido (requiere Android 12+ con PowerHAL MediaTek AIDL/HIDL)." \
       "PowerHook skipped (requires Android 12+ with MediaTek AIDL/HIDL PowerHAL)."
+  fi
+
+  if resolve_thermalhook_abi && \
+     [ -f "$MODPATH/common/$THERMALHOOK_ABI/perfmtk_thermalwrap" ] && \
+     [ -f "$MODPATH/common/$THERMALHOOK_ABI/libperfmtk_thermalhook.so" ]; then
+    mv "$MODPATH/common/$THERMALHOOK_ABI/perfmtk_thermalwrap" "$MODPATH/perfmtk_thermalwrap"
+    mv "$MODPATH/common/$THERMALHOOK_ABI/libperfmtk_thermalhook.so" "$MODPATH/libperfmtk_thermalhook.so"
+    any_hal_hook=1
+    log_info \
+      "ThermalHook instalado ($THERMALHOOK_TARGET | ABI: $THERMALHOOK_ABI)." \
+      "ThermalHook installed ($THERMALHOOK_TARGET | ABI: $THERMALHOOK_ABI)."
+  else
+    rm -f "$MODPATH/perfmtk_thermalwrap" "$MODPATH/libperfmtk_thermalhook.so"
+  fi
+
+  if [ "$any_hal_hook" -eq 0 ]; then
+    rm -f "$MODPATH/powerhook-setup.sh"
   fi
 
   rm -rf "$MODPATH/common"
@@ -600,6 +641,7 @@ EOF
   
   [ -f "$MODPATH/powerhook-setup.sh" ] && set_perm "$MODPATH/powerhook-setup.sh" 0 2000 0755
   [ -f "$MODPATH/perfmtk_powerwrap" ] && set_perm "$MODPATH/perfmtk_powerwrap" 0 2000 0755
+  [ -f "$MODPATH/perfmtk_thermalwrap" ] && set_perm "$MODPATH/perfmtk_thermalwrap" 0 2000 0755
   if [ -f "$MODPATH/perfmtkd" ] && [ ! -L "$MODPATH/perfmtkd" ]; then
     set_perm "$MODPATH/perfmtkd" 0 2000 0755
   fi

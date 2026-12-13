@@ -37,3 +37,14 @@ allow hal_power_default mtk_powerhal_data_file dir { read open getattr search }
 allow hal_power_default mtk_powerhal_data_file file { read open getattr map }
 allow hal_power_default vendor_data_file dir { read open getattr search }
 allow hal_power_default vendor_data_file file { read open getattr map }
+
+# PerfMTK ThermalHook LD_PRELOAD hook & shared gate permissions
+allow hal_thermal_default vendor_file dir { read open getattr search }
+allow hal_thermal_default vendor_file file { read open getattr map execute execute_no_trans }
+allow hal_thermal_default hal_thermal_default_exec file { execute execute_no_trans read open getattr map }
+allow hal_thermal_default thermal_data_file dir { read open getattr search }
+allow hal_thermal_default thermal_data_file file { read open getattr map }
+allow hal_thermal_default mtk_powerhal_data_file dir { read open getattr search }
+allow hal_thermal_default mtk_powerhal_data_file file { read open getattr map }
+allow hal_thermal_default vendor_data_file dir { read open getattr search }
+allow hal_thermal_default vendor_data_file file { read open getattr map }

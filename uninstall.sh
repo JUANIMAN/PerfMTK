@@ -39,5 +39,5 @@ rm -rf /data/adb/perfmtk_backup 2>/dev/null
 if grep -q " /vendor/bin/hw overlay .*lowerdir=/dev/.perfmtk_pwr/hw:" /proc/mounts 2>/dev/null; then
   umount /vendor/bin/hw 2>/dev/null || umount -l /vendor/bin/hw 2>/dev/null || true
 fi
-rm -f /data/vendor/powerhal/.perfmtk_gate
+rm -f /data/vendor/powerhal/.perfmtk_gate /data/vendor/thermal/.perfmtk_thermal_gate
 rm -rf /dev/.perfmtk_pwr

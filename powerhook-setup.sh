@@ -18,9 +18,17 @@ TARGET_BIN=""
 TARGET_ORIG=""
 HOOK_NAME="libperfmtk_powerhook.so"
 
+THERMAL_CANDIDATES="
+android.hardware.thermal-service.mediatek
+android.hardware.thermal@2.0-service.mtk
+android.hardware.thermal@1.0-service
+"
+THERMAL_HOOK_NAME="libperfmtk_thermalhook.so"
+
 STAGE_ROOT="/dev/.perfmtk_pwr"
 STAGE_LOWER="$STAGE_ROOT/hw"
 STAGE_TARGET_FILE="$STAGE_ROOT/target_orig"
+STAGE_THERMAL_FILE="$STAGE_ROOT/thermal_orig"
 GATE_DIR="/data/vendor/powerhal"
 
 ACTION="${1:-mount}"
@@ -36,38 +44,56 @@ umount_powerhook_overlay() {
     tries=$((tries + 1))
   done
   rm -rf "$STAGE_LOWER" "$STAGE_ROOT/up" "$STAGE_ROOT/work" 2>/dev/null
-  rm -f "$STAGE_TARGET_FILE" 2>/dev/null
+  rm -f "$STAGE_TARGET_FILE" "$STAGE_THERMAL_FILE" 2>/dev/null
 }
 
 has_any_orig_binary() {
   local cand
-  for cand in $TARGET_CANDIDATES; do
+  for cand in $TARGET_CANDIDATES $THERMAL_CANDIDATES; do
     [ -e "$TARGET_DIR/$cand.orig" ] && return 0
   done
   return 1
 }
 
-detect_target_name() {
+detect_candidate_in_list() {
   local cand
-  for cand in $TARGET_CANDIDATES; do
+  for cand in $1; do
     [ -x "$TARGET_DIR/$cand" ] && { echo "$cand"; return 0; }
   done
   return 1
 }
 
-detect_mounted_orig() {
+detect_target_name() {
+  detect_candidate_in_list "$TARGET_CANDIDATES"
+}
+
+detect_thermal_name() {
+  detect_candidate_in_list "$THERMAL_CANDIDATES"
+}
+
+detect_mounted_file() {
+  local state_file="$1"
+  local cand_list="$2"
   local recorded="" cand
-  if [ -r "$STAGE_TARGET_FILE" ]; then
-    IFS= read -r recorded < "$STAGE_TARGET_FILE" 2>/dev/null
+  if [ -r "$state_file" ]; then
+    IFS= read -r recorded < "$state_file" 2>/dev/null
     if [ -n "$recorded" ]; then
       echo "$recorded"
       return 0
     fi
   fi
-  for cand in $TARGET_CANDIDATES; do
+  for cand in $cand_list; do
     [ -e "$TARGET_DIR/$cand.orig" ] && { echo "$TARGET_DIR/$cand.orig"; return 0; }
   done
   return 1
+}
+
+detect_mounted_orig() {
+  detect_mounted_file "$STAGE_TARGET_FILE" "$TARGET_CANDIDATES"
+}
+
+detect_mounted_thermal_orig() {
+  detect_mounted_file "$STAGE_THERMAL_FILE" "$THERMAL_CANDIDATES"
 }
 
 read_selinux_ctx() {
@@ -107,32 +133,19 @@ mount_powerhook_overlay() {
   fi
 
   TARGET_NAME="$(detect_target_name)"
-  [ -n "$TARGET_NAME" ] || return 0
-  TARGET_BIN="$TARGET_DIR/$TARGET_NAME"
-  TARGET_ORIG="$TARGET_DIR/$TARGET_NAME.orig"
+  local thermal_name=""
+  thermal_name="$(detect_thermal_name)"
 
-  [ -x "$TARGET_BIN" ] || return 0
-  [ -f "$MODDIR/perfmtk_powerwrap" ] && [ -f "$MODDIR/$HOOK_NAME" ] || return 0
-
-  # Anti-loop fuse: refuse to snapshot a binary that already embeds PERFMTK_PWR_WRAPPED.
-  if grep -q "PERFMTK_PWR_WRAPPED" "$TARGET_BIN" 2>/dev/null; then
-    return 1
+  local has_power=0 has_thermal=0
+  if [ -n "$TARGET_NAME" ] && [ -x "$TARGET_DIR/$TARGET_NAME" ] && \
+     [ -f "$MODDIR/perfmtk_powerwrap" ] && [ -f "$MODDIR/$HOOK_NAME" ]; then
+    has_power=1
   fi
-
-  # Boot-time ELF-class safety check (fail-closed against OTAs or missing class info)
-  local target_cls hook_cls wrap_cls
-  target_cls="$(read_elf_class "$TARGET_BIN")"
-  hook_cls="$(read_elf_class "$MODDIR/$HOOK_NAME")"
-  wrap_cls="$(read_elf_class "$MODDIR/perfmtk_powerwrap")"
-  if [ -z "$target_cls" ] || [ -z "$hook_cls" ] || [ -z "$wrap_cls" ] || \
-     [ "$target_cls" != "$hook_cls" ] || [ "$target_cls" != "$wrap_cls" ]; then
-    log -t PerfMTK-PowerHook "ELF class mismatch or unreadable (target=$target_cls hook=$hook_cls wrap=$wrap_cls); skipping overlay" 2>/dev/null || true
-    return 0
+  if [ -n "$thermal_name" ] && [ -x "$TARGET_DIR/$thermal_name" ] && \
+     [ -f "$MODDIR/perfmtk_thermalwrap" ] && [ -f "$MODDIR/$THERMAL_HOOK_NAME" ]; then
+    has_thermal=1
   fi
-
-  local dir_ctx bin_ctx
-  dir_ctx="$(read_selinux_ctx "$TARGET_DIR" "u:object_r:vendor_file:s0")"
-  bin_ctx="$(read_selinux_ctx "$TARGET_BIN" "u:object_r:mtk_hal_power_exec:s0")"
+  [ "$has_power" -eq 1 ] || [ "$has_thermal" -eq 1 ] || return 0
 
   mkdir -p "$STAGE_ROOT" "$STAGE_LOWER" 2>/dev/null || true
   if [ -d "$GATE_DIR" ]; then
@@ -141,25 +154,79 @@ mount_powerhook_overlay() {
   chmod 0755 "$STAGE_ROOT" 2>/dev/null || true
   chcon "u:object_r:vendor_file:s0" "$STAGE_ROOT" 2>/dev/null || true
 
+  local dir_ctx
+  dir_ctx="$(read_selinux_ctx "$TARGET_DIR" "u:object_r:vendor_file:s0")"
   rm -rf "$STAGE_LOWER"/* 2>/dev/null || true
-  cp -f "$TARGET_BIN" "$STAGE_LOWER/$TARGET_NAME.orig" || return 1
-  cp -f "$MODDIR/perfmtk_powerwrap" "$STAGE_LOWER/$TARGET_NAME" || return 1
-  cp -f "$MODDIR/$HOOK_NAME" "$STAGE_LOWER/$HOOK_NAME" || return 1
-
-  chown 0:2000 "$STAGE_LOWER" "$STAGE_LOWER/$TARGET_NAME.orig" "$STAGE_LOWER/$TARGET_NAME" 2>/dev/null || true
-  chown 0:0 "$STAGE_LOWER/$HOOK_NAME" 2>/dev/null || true
-
+  chown 0:2000 "$STAGE_LOWER" 2>/dev/null || true
   chmod 0751 "$STAGE_LOWER" || return 1
-  chmod 0755 "$STAGE_LOWER/$TARGET_NAME.orig" "$STAGE_LOWER/$TARGET_NAME" || return 1
-  chmod 0644 "$STAGE_LOWER/$HOOK_NAME" || return 1
+  chcon "$dir_ctx" "$STAGE_LOWER" 2>/dev/null || true
 
-  chcon "$dir_ctx" "$STAGE_LOWER" "$STAGE_LOWER/$HOOK_NAME" 2>/dev/null || true
-  chcon "$bin_ctx" "$STAGE_LOWER/$TARGET_NAME.orig" "$STAGE_LOWER/$TARGET_NAME" 2>/dev/null || true
+  local staged_any=0
 
-  # Record resolved .orig path for perfmtk_powerwrap (POWERHOOK_ORIG_PATH_FILE).
-  printf '%s\n' "$TARGET_ORIG" > "$STAGE_TARGET_FILE" 2>/dev/null || true
-  chmod 0644 "$STAGE_TARGET_FILE" 2>/dev/null || true
-  chcon "u:object_r:vendor_file:s0" "$STAGE_TARGET_FILE" 2>/dev/null || true
+  if [ "$has_power" -eq 1 ]; then
+    TARGET_BIN="$TARGET_DIR/$TARGET_NAME"
+    TARGET_ORIG="$TARGET_DIR/$TARGET_NAME.orig"
+    if grep -q "PERFMTK_PWR_WRAPPED" "$TARGET_BIN" 2>/dev/null; then
+      return 1
+    fi
+    local target_cls hook_cls wrap_cls bin_ctx
+    target_cls="$(read_elf_class "$TARGET_BIN")"
+    hook_cls="$(read_elf_class "$MODDIR/$HOOK_NAME")"
+    wrap_cls="$(read_elf_class "$MODDIR/perfmtk_powerwrap")"
+    if [ -n "$target_cls" ] && [ "$target_cls" = "$hook_cls" ] && [ "$target_cls" = "$wrap_cls" ]; then
+      bin_ctx="$(read_selinux_ctx "$TARGET_BIN" "u:object_r:mtk_hal_power_exec:s0")"
+      cp -f "$TARGET_BIN" "$STAGE_LOWER/$TARGET_NAME.orig" || return 1
+      cp -f "$MODDIR/perfmtk_powerwrap" "$STAGE_LOWER/$TARGET_NAME" || return 1
+      cp -f "$MODDIR/$HOOK_NAME" "$STAGE_LOWER/$HOOK_NAME" || return 1
+      chown 0:2000 "$STAGE_LOWER/$TARGET_NAME.orig" "$STAGE_LOWER/$TARGET_NAME" 2>/dev/null || true
+      chown 0:0 "$STAGE_LOWER/$HOOK_NAME" 2>/dev/null || true
+      chmod 0755 "$STAGE_LOWER/$TARGET_NAME.orig" "$STAGE_LOWER/$TARGET_NAME" || return 1
+      chmod 0644 "$STAGE_LOWER/$HOOK_NAME" || return 1
+      chcon "$dir_ctx" "$STAGE_LOWER/$HOOK_NAME" 2>/dev/null || true
+      chcon "$bin_ctx" "$STAGE_LOWER/$TARGET_NAME.orig" "$STAGE_LOWER/$TARGET_NAME" 2>/dev/null || true
+      printf '%s\n' "$TARGET_ORIG" > "$STAGE_TARGET_FILE" 2>/dev/null || true
+      chmod 0644 "$STAGE_TARGET_FILE" 2>/dev/null || true
+      chcon "u:object_r:vendor_file:s0" "$STAGE_TARGET_FILE" 2>/dev/null || true
+      staged_any=1
+    else
+      log -t PerfMTK-PowerHook "PowerHook ELF class mismatch (target=$target_cls hook=$hook_cls wrap=$wrap_cls); skipping" 2>/dev/null || true
+    fi
+  fi
+
+  if [ "$has_thermal" -eq 1 ]; then
+    local thm_bin="$TARGET_DIR/$thermal_name"
+    local thm_orig="$TARGET_DIR/$thermal_name.orig"
+    if grep -q "PERFMTK_THM_WRAPPED" "$thm_bin" 2>/dev/null; then
+      return 1
+    fi
+    local thm_cls thm_hook_cls thm_wrap_cls thm_ctx
+    thm_cls="$(read_elf_class "$thm_bin")"
+    thm_hook_cls="$(read_elf_class "$MODDIR/$THERMAL_HOOK_NAME")"
+    thm_wrap_cls="$(read_elf_class "$MODDIR/perfmtk_thermalwrap")"
+    if [ -n "$thm_cls" ] && [ "$thm_cls" = "$thm_hook_cls" ] && [ "$thm_cls" = "$thm_wrap_cls" ]; then
+      thm_ctx="$(read_selinux_ctx "$thm_bin" "u:object_r:hal_thermal_default_exec:s0")"
+      cp -f "$thm_bin" "$STAGE_LOWER/$thermal_name.orig" || return 1
+      cp -f "$MODDIR/perfmtk_thermalwrap" "$STAGE_LOWER/$thermal_name" || return 1
+      cp -f "$MODDIR/$THERMAL_HOOK_NAME" "$STAGE_LOWER/$THERMAL_HOOK_NAME" || return 1
+      chown 0:2000 "$STAGE_LOWER/$thermal_name.orig" "$STAGE_LOWER/$thermal_name" 2>/dev/null || true
+      chown 0:0 "$STAGE_LOWER/$THERMAL_HOOK_NAME" 2>/dev/null || true
+      chmod 0755 "$STAGE_LOWER/$thermal_name.orig" "$STAGE_LOWER/$thermal_name" || return 1
+      chmod 0644 "$STAGE_LOWER/$THERMAL_HOOK_NAME" || return 1
+      chcon "$dir_ctx" "$STAGE_LOWER/$THERMAL_HOOK_NAME" 2>/dev/null || true
+      chcon "$thm_ctx" "$STAGE_LOWER/$thermal_name.orig" "$STAGE_LOWER/$thermal_name" 2>/dev/null || true
+      printf '%s\n' "$thm_orig" > "$STAGE_THERMAL_FILE" 2>/dev/null || true
+      chmod 0644 "$STAGE_THERMAL_FILE" 2>/dev/null || true
+      chcon "u:object_r:vendor_file:s0" "$STAGE_THERMAL_FILE" 2>/dev/null || true
+      staged_any=1
+    else
+      log -t PerfMTK-ThermalHook "ThermalHook ELF class mismatch (target=$thm_cls hook=$thm_hook_cls wrap=$thm_wrap_cls); skipping" 2>/dev/null || true
+    fi
+  fi
+
+  if [ "$staged_any" -eq 0 ]; then
+    rm -rf "$STAGE_LOWER" 2>/dev/null || true
+    return 0
+  fi
 
   if mount -t overlay overlay -o "lowerdir=$STAGE_LOWER:$TARGET_DIR" "$TARGET_DIR" 2>/dev/null; then
     return 0
@@ -188,8 +255,9 @@ case "$ACTION" in
     ;;
   status|--status)
     TARGET_ORIG="$(detect_mounted_orig)"
-    if is_overlay_mounted && [ -n "$TARGET_ORIG" ] && [ -x "$TARGET_ORIG" ] && [ -f "$TARGET_DIR/$HOOK_NAME" ]; then
-      echo "mounted ($TARGET_DIR -> $STAGE_LOWER, orig=$TARGET_ORIG)"
+    thm_orig_st="$(detect_mounted_thermal_orig)"
+    if is_overlay_mounted; then
+      echo "mounted ($TARGET_DIR -> $STAGE_LOWER, power_orig=${TARGET_ORIG:-none}, thermal_orig=${thm_orig_st:-none})"
       exit 0
     fi
     echo "unmounted"
