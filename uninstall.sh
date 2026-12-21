@@ -30,9 +30,38 @@ resetprop --delete sys.perfmtk.display_fps 2>/dev/null
 for prop in \
   persist.sys.mms.use_integrated_memory_reclaim \
   persist.sys.imr.memfree.limit \
-  persist.sys.mmms.switch; do
+  persist.sys.mmms.switch \
+  persist.sys.mmms.cwpm.enable; do
   resetprop -p -d "$prop" 2>/dev/null || true
 done
+
+# Restore/clean dynamic lmkd_native overrides before removing backup dir
+LMKD_SNAP="/data/adb/perfmtk_backup/lmkd_orig.conf"
+if [ -f "$LMKD_SNAP" ]; then
+  while IFS='=' read -r k v; do
+    case "$k" in
+      ''|\#*) continue ;;
+      persist.device_config.lmkd_native.*)
+        if [ "$v" = "__UNSET__" ] || [ -z "$v" ]; then
+          resetprop -p -d "$k" 2>/dev/null || true
+        else
+          setprop "$k" "$v" 2>/dev/null || true
+        fi
+        ;;
+    esac
+  done < "$LMKD_SNAP"
+else
+  for prop in \
+    persist.device_config.lmkd_native.swap_compression_ratio \
+    persist.device_config.lmkd_native.swap_free_low_percentage \
+    persist.device_config.lmkd_native.psi_partial_stall_ms \
+    persist.device_config.lmkd_native.psi_complete_stall_ms \
+    persist.device_config.lmkd_native.thrashing_limit \
+    persist.device_config.lmkd_native.lowmem_min_oom_score; do
+    resetprop -p -d "$prop" 2>/dev/null || true
+  done
+fi
+setprop lmkd.reinit 1 2>/dev/null || true
 rm -rf /data/adb/perfmtk_backup 2>/dev/null
 
 # Clean up PerfMTK PowerHAL overlay and shared gate

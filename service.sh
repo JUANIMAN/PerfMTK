@@ -100,6 +100,26 @@ if pidof perfmtkd >/dev/null 2>&1; then
   fi
 fi
 
+# Crash-safe recovery: restore any orphaned dynamic lmkd snapshot before starting perfmtkd
+LMKD_SNAP="/data/adb/perfmtk_backup/lmkd_orig.conf"
+if [ -f "$LMKD_SNAP" ]; then
+  while IFS='=' read -r k v; do
+    case "$k" in
+      ''|\#*) continue ;;
+      persist.device_config.lmkd_native.*)
+        if [ "$v" = "__UNSET__" ] || [ -z "$v" ]; then
+          resetprop -p -d "$k" 2>/dev/null || true
+          setprop "$k" "" 2>/dev/null || true
+        else
+          setprop "$k" "$v" 2>/dev/null || true
+        fi
+        ;;
+    esac
+  done < "$LMKD_SNAP"
+  rm -f "$LMKD_SNAP" 2>/dev/null || true
+  setprop lmkd.reinit 1 2>/dev/null || true
+fi
+
 # Start native background daemon first (automatically initializes drivers & applies default_profile)
 DAEMON_BIN=""
 if [ -f "$MODDIR/system/bin/perfmtkd" ]; then
