@@ -88,14 +88,18 @@ done
 
 # Single-instance watchdog: terminate previous instance cleanly and wait for exit
 if pidof perfmtkd >/dev/null 2>&1; then
-  killall perfmtkd 2>/dev/null
+  for p in $(pidof perfmtkd 2>/dev/null); do
+    kill -TERM "$p" 2>/dev/null
+  done
   waited=0
   while pidof perfmtkd >/dev/null 2>&1 && [ "$waited" -lt 30 ]; do
     sleep 0.1
     waited=$((waited + 1))
   done
   if pidof perfmtkd >/dev/null 2>&1; then
-    pkill -9 perfmtkd 2>/dev/null
+    for p in $(pidof perfmtkd 2>/dev/null); do
+      kill -9 "$p" 2>/dev/null
+    done
     sleep 0.2
   fi
 fi
@@ -109,7 +113,6 @@ if [ -f "$LMKD_SNAP" ]; then
       persist.device_config.lmkd_native.*)
         if [ "$v" = "__UNSET__" ] || [ -z "$v" ]; then
           resetprop -p -d "$k" 2>/dev/null || true
-          setprop "$k" "" 2>/dev/null || true
         else
           setprop "$k" "$v" 2>/dev/null || true
         fi

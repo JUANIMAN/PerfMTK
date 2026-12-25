@@ -22,32 +22,32 @@ current_thermal=$(getprop sys.perfmtk.thermal_state)
 
 # Logging function
 log_info() {
-  if [[ $LANG == es* ]]; then
-    ui_print "- $1"
-    ui_print " "
-  else
-    ui_print "- $2"
-    ui_print " "
-  fi
+  case "$LANG" in
+    es*)
+      ui_print "- $1"
+      ui_print " "
+      ;;
+    *)
+      ui_print "- $2"
+      ui_print " "
+      ;;
+  esac
 }
 
 # Error handling function
 abort_install() {
-  if [[ $LANG == es* ]]; then
-    abort "× $1"
-  else
-    abort "× $2"
-  fi
+  case "$LANG" in
+    es*) abort "× $1" ;;
+    *)   abort "× $2" ;;
+  esac
 }
 
 print_sel() {
-  if [[ $LANG == es* ]]; then
-    ui_print "✓ $1"
-    ui_print " "
-  else
-    ui_print "✓ $2"
-    ui_print " "
-  fi
+  case "$LANG" in
+    es*) ui_print "✓ $1" ;;
+    *)   ui_print "✓ $2" ;;
+  esac
+  ui_print " "
 }
 
 # Function to verify system requirements
@@ -61,16 +61,31 @@ verify_requirements() {
 
   # Verify SOC compatibility across diverse OEMs (Xiaomi, Samsung, Vivo, Oplus, Transsion, Moto)
   local is_mtk=false
-  if [[ $SOC == mt* ]]; then
-    is_mtk=true
-  elif [[ $(getprop ro.hardware) == mt* ]]; then
-    SOC=$(getprop ro.hardware)
-    is_mtk=true
-  elif [[ $(getprop ro.soc.model | tr '[:upper:]' '[:lower:]') == mt* ]]; then
-    SOC=$(getprop ro.soc.model | tr '[:upper:]' '[:lower:]')
-    is_mtk=true
-  elif grep -qi "mediatek" /proc/cpuinfo 2>/dev/null || [[ $(getprop ro.soc.manufacturer) == *[Mm]ediatek* ]]; then
-    is_mtk=true
+  local hw_prop soc_model soc_mfg
+  hw_prop=$(getprop ro.hardware)
+  soc_model=$(getprop ro.soc.model | tr '[:upper:]' '[:lower:]')
+  soc_mfg=$(getprop ro.soc.manufacturer | tr '[:upper:]' '[:lower:]')
+  case "$SOC" in
+    mt*) is_mtk=true ;;
+  esac
+  if ! $is_mtk; then
+    case "$hw_prop" in
+      mt*) SOC="$hw_prop"; is_mtk=true ;;
+    esac
+  fi
+  if ! $is_mtk; then
+    case "$soc_model" in
+      mt*) SOC="$soc_model"; is_mtk=true ;;
+    esac
+  fi
+  if ! $is_mtk; then
+    if grep -qi "mediatek" /proc/cpuinfo 2>/dev/null; then
+      is_mtk=true
+    else
+      case "$soc_mfg" in
+        *mediatek*) is_mtk=true ;;
+      esac
+    fi
   fi
 
   if ! $is_mtk; then
@@ -80,11 +95,14 @@ verify_requirements() {
   fi
 
   # Verify architecture
-  if [[ $ARCH != arm* ]]; then
-    abort_install \
-      "Arquitectura [$ARCH] no soportada." \
-      "Architecture [$ARCH] not supported."
-  fi
+  case "$ARCH" in
+    arm*) ;;
+    *)
+      abort_install \
+        "Arquitectura [$ARCH] no soportada." \
+        "Architecture [$ARCH] not supported."
+      ;;
+  esac
 
   log_info \
     "Dispositivo: $(toupper "$BRAND") | SOC: $SOC" \
@@ -180,6 +198,25 @@ configure_system_props() {
 set_mod_config() {
   replace_property "sys.perfmtk.current_profile" "${current_profile:-balanced}" "$1"
   replace_property "sys.perfmtk.thermal_state"   "${current_thermal:-enabled}" "$1"
+
+  # Enable Xiaomi/HyperOS memory killer disabler props ONLY on Xiaomi/Redmi/POCO/MIUI/HyperOS
+  local brand_lc is_xiaomi=false
+  brand_lc=$(printf '%s' "$BRAND" | tr '[:upper:]' '[:lower:]')
+  case "$brand_lc" in
+    xiaomi|redmi|poco) is_xiaomi=true ;;
+  esac
+  if ! $is_xiaomi; then
+    if [ -n "$(getprop ro.miui.ui.version.name 2>/dev/null)" ] || \
+       [ -n "$(getprop ro.mi.os.version.name 2>/dev/null)" ]; then
+      is_xiaomi=true
+    fi
+  fi
+  if $is_xiaomi; then
+    replace_property "persist.sys.mms.use_integrated_memory_reclaim" "false" "$1"
+    replace_property "persist.sys.imr.memfree.limit" "0" "$1"
+    replace_property "persist.sys.mmms.switch" "false" "$1"
+    replace_property "persist.sys.mmms.cwpm.enable" "false" "$1"
+  fi
 }
 
 # Helper for volume key polling loops
@@ -244,31 +281,34 @@ wait_volume_key() {
 choose_install_mode() {
   local delay=10
   ui_print "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
-  if [[ $LANG == es* ]]; then
-    ui_print "       Modo de Instalación        "
-    ui_print "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
-    ui_print " [⚡] Modo Express (Recomendado):"
-    ui_print "     Instalación óptima automática."
-    ui_print "     (Por defecto al agotarse el tiempo)"
-    ui_print " "
-    ui_print " [🛠️] Modo Personalizado:"
-    ui_print "     Presiona [VOL+] para elegir componentes."
-    ui_print "     O presiona [VOL-] para iniciar Express ya."
-    ui_print "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
-    ui_print "  ⏳ Esperando selección (${delay}s)..."
-  else
-    ui_print "        Installation Mode         "
-    ui_print "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
-    ui_print " [⚡] Express Mode (Recommended):"
-    ui_print "     Full optimal automatic install."
-    ui_print "     (Default when timer expires)"
-    ui_print " "
-    ui_print " [🛠️] Custom Mode:"
-    ui_print "     Press [VOL+] to select components."
-    ui_print "     Or press [VOL-] to start Express now."
-    ui_print "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
-    ui_print "  ⏳ Waiting for selection (${delay}s)..."
-  fi
+  case "$LANG" in
+    es*)
+      ui_print "       Modo de Instalación        "
+      ui_print "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
+      ui_print " [⚡] Modo Express (Recomendado):"
+      ui_print "     Instalación óptima automática."
+      ui_print "     (Por defecto al agotarse el tiempo)"
+      ui_print " "
+      ui_print " [🛠️] Modo Personalizado:"
+      ui_print "     Presiona [VOL+] para elegir componentes."
+      ui_print "     O presiona [VOL-] para iniciar Express ya."
+      ui_print "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
+      ui_print "  ⏳ Esperando selección (${delay}s)..."
+      ;;
+    *)
+      ui_print "        Installation Mode         "
+      ui_print "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
+      ui_print " [⚡] Express Mode (Recommended):"
+      ui_print "     Full optimal automatic install."
+      ui_print "     (Default when timer expires)"
+      ui_print " "
+      ui_print " [🛠️] Custom Mode:"
+      ui_print "     Press [VOL+] to select components."
+      ui_print "     Or press [VOL-] to start Express now."
+      ui_print "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
+      ui_print "  ⏳ Waiting for selection (${delay}s)..."
+      ;;
+  esac
 
   local custom_mode=false
   local manual_express=false
@@ -301,55 +341,58 @@ select_option() {
 
   local title="" opt1="" desc1="" opt2="" desc2=""
 
-  if [[ $LANG == es* ]]; then
-    case "$key" in
-      system.prop)
-        title="Configuración de system.prop"
-        opt1="Ajustes completos"
-        desc1="Incluye optimizaciones de render y memoria"
-        opt2="Ajustes esenciales"
-        desc2="Solo configuración base para estabilidad"
-        ;;
-      post-fs-data.sh)
-        title="Instalación de post-fs-data.sh"
-        opt1="Instalar script"
-        desc1="Aplica optimizaciones tempranas de VM, red y PowerHook"
-        opt2="No instalar script"
-        desc2="Omitir post-fs-data"
-        ;;
-      service.sh)
-        title="Configuración de service.sh"
-        opt1="Ajustes completos"
-        desc1="Tweaks de PPM legacy y arranque del daemon"
-        opt2="Ajustes esenciales"
-        desc2="Solo arranque esencial del daemon"
-        ;;
-    esac
-  else
-    case "$key" in
-      system.prop)
-        title="system.prop Configuration"
-        opt1="Complete settings"
-        desc1="Includes rendering and memory optimizations"
-        opt2="Essential settings only"
-        desc2="Basic configuration for stability"
-        ;;
-      post-fs-data.sh)
-        title="post-fs-data.sh Installation"
-        opt1="Install script"
-        desc1="Applies early VM, network and PowerHook optimizations"
-        opt2="Don't install script"
-        desc2="Skip post-fs-data"
-        ;;
-      service.sh)
-        title="service.sh Configuration"
-        opt1="Complete settings"
-        desc1="Legacy PPM tweaks and daemon startup"
-        opt2="Essential settings only"
-        desc2="Only essential daemon launch"
-        ;;
-    esac
-  fi
+  case "$LANG" in
+    es*)
+      case "$key" in
+        system.prop)
+          title="Configuración de system.prop"
+          opt1="Ajustes completos"
+          desc1="Incluye optimizaciones de render y memoria"
+          opt2="Ajustes esenciales"
+          desc2="Solo configuración base para estabilidad"
+          ;;
+        post-fs-data.sh)
+          title="Instalación de post-fs-data.sh"
+          opt1="Instalar script"
+          desc1="Aplica optimizaciones tempranas de VM, red y PowerHook"
+          opt2="No instalar script"
+          desc2="Omitir post-fs-data"
+          ;;
+        service.sh)
+          title="Configuración de service.sh"
+          opt1="Ajustes completos"
+          desc1="Tweaks de PPM legacy y arranque del daemon"
+          opt2="Ajustes esenciales"
+          desc2="Solo arranque esencial del daemon"
+          ;;
+      esac
+      ;;
+    *)
+      case "$key" in
+        system.prop)
+          title="system.prop Configuration"
+          opt1="Complete settings"
+          desc1="Includes rendering and memory optimizations"
+          opt2="Essential settings only"
+          desc2="Basic configuration for stability"
+          ;;
+        post-fs-data.sh)
+          title="post-fs-data.sh Installation"
+          opt1="Install script"
+          desc1="Applies early VM, network and PowerHook optimizations"
+          opt2="Don't install script"
+          desc2="Skip post-fs-data"
+          ;;
+        service.sh)
+          title="service.sh Configuration"
+          opt1="Complete settings"
+          desc1="Legacy PPM tweaks and daemon startup"
+          opt2="Essential settings only"
+          desc2="Only essential daemon launch"
+          ;;
+      esac
+      ;;
+  esac
 
   ui_print "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
   ui_print "   $title"
@@ -361,11 +404,10 @@ select_option() {
   ui_print "[2] ⬇️  VOL- : $opt2"
   ui_print "    $desc2"
   ui_print "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
-  if [[ $LANG == es* ]]; then
-    ui_print "  ⏳ Esperando selección (${delay}s)..."
-  else
-    ui_print "  ⏳ Waiting for selection (${delay}s)..."
-  fi
+  case "$LANG" in
+    es*) ui_print "  ⏳ Esperando selección (${delay}s)..." ;;
+    *)   ui_print "  ⏳ Waiting for selection (${delay}s)..." ;;
+  esac
 
   local chosen=0
   wait_volume_key "$delay"
@@ -444,6 +486,12 @@ restore_config() {
         "Migrando ajustes VM de balanced a valores óptimos de retención zRAM..." \
         "Migrating balanced VM preset to zRAM retention defaults..."
     fi
+    if grep -q '^WRITE_BOOSTER=0$' "$bal_conf" 2>/dev/null; then
+      sed -i 's/^WRITE_BOOSTER=0$/WRITE_BOOSTER=1/' "$bal_conf" 2>/dev/null || true
+      log_info \
+        "Migrando WRITE_BOOSTER=1 en balanced.conf..." \
+        "Migrating WRITE_BOOSTER=1 in balanced.conf..."
+    fi
   done
 }
 
@@ -502,6 +550,8 @@ resolve_thermalhook_abi() {
   RESOLVED_HAL_TARGET=""
   resolve_binary_elf_abi "
     /vendor/bin/hw/android.hardware.thermal-service.mediatek
+    /vendor/bin/hw/android.hardware.thermal-service.mtk
+    /vendor/bin/hw/android.hardware.thermal-service
     /vendor/bin/hw/android.hardware.thermal@2.0-service.mtk
     /vendor/bin/hw/android.hardware.thermal@1.0-service
   " || return 1
@@ -694,17 +744,20 @@ install_module
 restore_config
 
 ui_print "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
-if [[ $LANG == es* ]]; then
-  ui_print "    ✓ ¡Instalación Completada!    "
-  ui_print "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
-  ui_print " • Daemon : perfmtkd (activo al reiniciar)"
-  ui_print " • CLI    : escribe 'su -c perfmtk' en Termux"
-  ui_print " • Reinicia el teléfono para aplicar."
-else
-  ui_print "   ✓ Installation Completed!      "
-  ui_print "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
-  ui_print " • Daemon : perfmtkd (ready on boot)"
-  ui_print " • CLI    : run 'su -c perfmtk' in Termux"
-  ui_print " • Reboot your device to apply."
-fi
+case "$LANG" in
+  es*)
+    ui_print "    ✓ ¡Instalación Completada!    "
+    ui_print "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
+    ui_print " • Daemon : perfmtkd (activo al reiniciar)"
+    ui_print " • CLI    : escribe 'su -c perfmtk' en Termux"
+    ui_print " • Reinicia el teléfono para aplicar."
+    ;;
+  *)
+    ui_print "   ✓ Installation Completed!      "
+    ui_print "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
+    ui_print " • Daemon : perfmtkd (ready on boot)"
+    ui_print " • CLI    : run 'su -c perfmtk' in Termux"
+    ui_print " • Reboot your device to apply."
+    ;;
+esac
 ui_print "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"

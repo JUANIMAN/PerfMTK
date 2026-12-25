@@ -21,8 +21,8 @@ debug.sf.enable_transaction_tracing=false
 sys.perfmtk.current_profile=balanced
 sys.perfmtk.thermal_state=enabled
 
-# HyperOS / MIUI Memory Killer Disabler
-persist.sys.mms.use_integrated_memory_reclaim=false
-persist.sys.imr.memfree.limit=0
-persist.sys.mmms.switch=false
-persist.sys.mmms.cwpm.enable=false
+# HyperOS / MIUI Memory Killer Disabler (enabled by customize.sh on Xiaomi/Redmi/POCO only)
+# persist.sys.mms.use_integrated_memory_reclaim=false
+# persist.sys.imr.memfree.limit=0
+# persist.sys.mmms.switch=false
+# persist.sys.mmms.cwpm.enable=false
