@@ -44,15 +44,8 @@ write /sys/kernel/mm/swap/vma_ra_enabled true
 # write /proc/sys/kernel/sched_pelt_multiplier 4
 write /proc/sys/kernel/sched_util_clamp_min_rt_default 0
 
-# Low-latency TCP & network socket optimization
+# Low-latency default qdisc (network_driver captures stock tcp/socket sysctls before tuning)
 write /proc/sys/net/core/default_qdisc fq_codel
-write /proc/sys/net/ipv4/tcp_fastopen 3
-write /proc/sys/net/ipv4/tcp_autocorking 0
-write /proc/sys/net/ipv4/tcp_low_latency 1
-write /proc/sys/net/ipv4/tcp_tw_reuse 2
-write /proc/sys/net/ipv4/tcp_slow_start_after_idle 0
-write /proc/sys/net/ipv4/tcp_notsent_lowat 131072
-write /proc/sys/net/core/netdev_max_backlog 5000
 
 # PerfMTK PowerHAL LD_PRELOAD overlay
 if [ -f "$MODDIR/powerhook-setup.sh" ]; then

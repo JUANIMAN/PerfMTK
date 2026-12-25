@@ -186,9 +186,22 @@ configure_system_props() {
     replace_property "dalvik.vm.dex2oat-Xmx" "1024m" "$prop_file"
   fi
 
-  # Set graphics driver (computed after verify_requirements resolves SOC fallbacks)
+  # Set graphics driver only if the MediaTek game driver APK/package is present
   local gfx_driver="com.mediatek.$SOC.gamedriver"
-  replace_property "ro.gfx.driver.0" "$gfx_driver" "$prop_file"
+  local has_gamedriver=false
+  local gd_path
+  for gd_path in /vendor/app/*gamedriver* /system/priv-app/*gamedriver*; do
+    if [ -e "$gd_path" ]; then
+      has_gamedriver=true
+      break
+    fi
+  done
+  if ! $has_gamedriver && [ -n "$(pm path "$gfx_driver" 2>/dev/null)" ]; then
+    has_gamedriver=true
+  fi
+  if $has_gamedriver; then
+    replace_property "ro.gfx.driver.0" "$gfx_driver" "$prop_file"
+  fi
 
   # Set module configuration
   set_mod_config "$prop_file"
