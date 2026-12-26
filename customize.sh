@@ -507,6 +507,27 @@ restore_config() {
         "Migrating WRITE_BOOSTER=1 in balanced.conf..."
     fi
   done
+
+  # Migrate legacy device.conf where store_mode was saved as CHARGE_BYPASS_NODE
+  local dev_conf="$config_dir/device.conf"
+  if [ -f "$dev_conf" ] && grep -q '^CHARGE_BYPASS_NODE=.*store_mode' "$dev_conf" 2>/dev/null; then
+    sed -i 's|^CHARGE_BYPASS_NODE=.*store_mode.*$|CHARGE_BYPASS_NODE=none|' "$dev_conf" 2>/dev/null || true
+    log_info \
+      "Migrando CHARGE_BYPASS_NODE legacy (store_mode -> none) en device.conf..." \
+      "Migrating legacy CHARGE_BYPASS_NODE (store_mode -> none) in device.conf..."
+  fi
+
+  # Migrate legacy v17.3 performance.conf where both bypass flags were enabled
+  for perf_conf in "$config_dir/profiles/performance.conf" "$config_dir/performance.conf"; do
+    [ -f "$perf_conf" ] || continue
+    if grep -q '^BYPASS_CHARGE_THROTTLE=true$' "$perf_conf" 2>/dev/null && \
+       grep -q '^HARDWARE_CHARGE_BYPASS=true$' "$perf_conf" 2>/dev/null; then
+      sed -i 's/^BYPASS_CHARGE_THROTTLE=true$/BYPASS_CHARGE_THROTTLE=false/' "$perf_conf" 2>/dev/null || true
+      log_info \
+        "Migrando performance.conf legacy (BYPASS_CHARGE_THROTTLE=false con bypass por hardware)..." \
+        "Migrating legacy performance.conf (BYPASS_CHARGE_THROTTLE=false with hardware bypass enabled)..."
+    fi
+  done
 }
 
 # Resolve PowerHAL / ThermalHAL binaries & matching ELF ABI (Android 12+, 32-bit or 64-bit)
