@@ -1,14 +1,15 @@
 # Changelog
 
-## v17.3
+## v18.0
 
-- **PowerHook Overlay (Android 14+ AIDL)**: Real-time MediaTek PowerHAL interception that prevents OEM frequency caps, thermal FPS throttling, and unwanted background interference during gaming (automatically skipped on legacy HIDL / Android 13 and older).
-- **Next-Gen RenderBooster & Low-Latency Scheduling**: Modular thread routing with isolated Prime/Big/VIP cpusets and real-time GPU/display sync for faster touch response, steadier 120 FPS, and fewer micro-stutters.
-- **Smart Fast Charge, Hardware Bypass & Battery Care**: Clear separation between thermal fast-charge unthrottling and true hardware battery bypass, customizable charging cut-off limit (75%–90%), and real-time battery telemetry (current, voltage, power, cycles, and health).
-- **Zero-Copy Telemetry & Profile Management**: Ultra-lightweight shared-memory telemetry for PerfMTK Manager, automatic timestamped profile backups with management/deletion, and a fully device-agnostic profile generator (`perfmtk -g`).
-- **Thermal, GPU & Memory Calibration**: Cooler sustained gaming temperatures, low-thrash memory presets for `<= 8 GB` RAM devices, and smoother CPU/GPU scaling with reduced frame-time jitter.
-- **Expanded MediaTek Compatibility & Installer Hardening**: Dynamic multi-SoC support across Dimensity (9400/9300 All-Big, 8300/8200/9200 Tri-Cluster, 7200/7050 Dual-Cluster) and Helio G-series (G99/G96/G90T), plus safer daemon restarts, touch-immune installer prompts, and Android 14–16 OEM fixes.
+- **Thermal Authority & ThermalHook Overlay**: Real-time ThermalHAL interception, `sports_mode=0` MCUPM silicon-cap unlock, PCB-NTC skin compensation with 2-sample emergency hysteresis, and automatic `battery/charge_control_limit` reset to `0` when stopping OEM thermal services (also on `THERMAL_EMERGENCY` exit).
+- **Render Booster v3.1 & Isolated Audio Plane**: Streamlined 3-plane architecture with `RbLedger` exact restore, O(Δ) thread discovery, `500 ms` clone micro-burst, FPSGO zombie-clamp rescue, dedicated Big-core Audio Plane (`0` underruns), `system-background` HWC protection, and `kswapd0` unpinning for UE5 games.
+- **AdaptiveBudgetCtrl**: Dynamic thermal/GPU/FPSGO budget controller with tabular `fpsgo_status` parsing, Vulkan UE5 safety guard, and zero ping-pong reinforcement across CPU/GPU drivers.
+- **Dynamic LMKD & MGLRU Memory Engine**: Capability-driven `lmkd` ratio calibration from live `zram0/mm_stat`, atomic snapshot/restore with `oom_kill` + PSI auto-rollback watchdog and 30-min clean cooldown auto-rearm (3/boot cap), anti-refault `<= 8 GB` presets (`60/30/1000/60`), and `smaps`-sorted background pageout.
+- **Network Latency Driver**: Reversible `bbr` + `fq_codel`, multi-NIC `operstate` RPS/RFS steering, and Wi-Fi low-latency mode.
+- **Smart Charge, PD/PPS Bypass & v17.3 Upgrade Hardening**: Idempotent `SMART_CHG_NAVIGATION` / `hq_chg` NVDC bypass, `7 s` post-plug-in PD/PPS leak detection with two-phase edge re-trigger (compatible with `batterysecret` VDM authentication), `s_stock_*` anti-poisoning across restarts/`perfmtk -d`, `smart_chg` auto-detection with opt-in `Performance` bypass defaults, `store_mode` rejection, and automatic legacy `v17.3` config migration in `customize.sh`.
+- **16 KB Page-Size & Daemon Efficiency**: Dynamic `_SC_PAGESIZE` SHM support, mmap seqlock PowerHook/ThermalHook gates with O(1) HAL liveness checks, and ~31% lower daemon CPU overhead.
 
 ### Notes
 
-Please run `su -c perfmtk -d` and `su -c perfmtk -g` to regenerate hardware configurations and profiles.
+Upgrade installs automatically migrate legacy `v17.3` `store_mode`, dual-enabled bypass/turbo flags, and `<= 8 GB` presets.
