@@ -367,9 +367,16 @@ select_option() {
         post-fs-data.sh)
           title="Instalación de post-fs-data.sh"
           opt1="Instalar script"
-          desc1="Aplica optimizaciones tempranas de VM, red y PowerHook"
+          desc1="Aplica optimizaciones tempranas de VM y red"
           opt2="No instalar script"
           desc2="Omitir post-fs-data"
+          ;;
+        hal_hooks)
+          title="PowerHook y ThermalHook (HAL Overlay)"
+          opt1="Instalar hooks HAL"
+          desc1="Intercepción PowerHAL/ThermalHAL (recomendado en Android 14-16)"
+          opt2="Omitir hooks HAL (Modo seguro)"
+          desc2="Recomendado en MIUI 14 / Android 13 / Android 17 o si hubo bootloop"
           ;;
         service.sh)
           title="Configuración de service.sh"
@@ -392,9 +399,16 @@ select_option() {
         post-fs-data.sh)
           title="post-fs-data.sh Installation"
           opt1="Install script"
-          desc1="Applies early VM, network and PowerHook optimizations"
+          desc1="Applies early VM and network optimizations"
           opt2="Don't install script"
           desc2="Skip post-fs-data"
+          ;;
+        hal_hooks)
+          title="PowerHook & ThermalHook (HAL Overlay)"
+          opt1="Install HAL hooks"
+          desc1="PowerHAL/ThermalHAL interception (recommended on Android 14-16)"
+          opt2="Skip HAL hooks (Safe mode)"
+          desc2="Recommended on MIUI 14 / Android 13 / Android 17 or after bootloop"
           ;;
         service.sh)
           title="service.sh Configuration"
@@ -627,23 +641,58 @@ install_module() {
     set_mod_config "$MODPATH/system.prop"
   fi
 
+  # Determine HAL hooks (PowerHook/ThermalHook) policy:
+  # Express enables them ONLY on verified Android 14-16 (SDK 34-36) to avoid bootloops
+  # on legacy MIUI 14 / Android 13 (SDK <= 33) or untested Android 17+ (SDK >= 37).
+  local enable_hal_hooks=false
+  local install_sdk=""
+  install_sdk=$(getprop ro.build.version.sdk 2>/dev/null | tr -cd '[:digit:]')
+  if $is_express; then
+    if [ -n "$install_sdk" ] && [ "$install_sdk" -ge 34 ] && [ "$install_sdk" -le 36 ]; then
+      enable_hal_hooks=true
+    else
+      enable_hal_hooks=false
+      log_info \
+        "SDK ${install_sdk:-?} fuera del rango verificado (34-36): omitiendo hooks HAL por seguridad (puedes elegirlos en Modo Personalizado)." \
+        "SDK ${install_sdk:-?} outside verified range (34-36): skipping HAL hooks for boot safety (opt in via Custom Mode if desired)."
+    fi
+  else
+    if select_option hal_hooks 10; then
+      enable_hal_hooks=true
+    else
+      enable_hal_hooks=false
+    fi
+  fi
+
   # --- post-fs-data.sh ---
   if $is_express || select_option post-fs-data.sh 10; then
     log_info \
       "Instalando post-fs-data.sh..." \
       "Installing post-fs-data.sh..."
-  else
+  elif $enable_hal_hooks; then
     log_info \
-      "Omitiendo tweaks tempranos (solo manteniendo PowerHook overlay)..." \
-      "Skipping early kernel tweaks (keeping PowerHook overlay only)..."
+      "Omitiendo tweaks tempranos (solo manteniendo hooks HAL con fusible de recuperación)..." \
+      "Skipping early kernel tweaks (keeping HAL hooks with self-recovery fuse only)..."
     cat << 'EOF' > "$MODPATH/post-fs-data.sh"
 #!/system/bin/sh
 MODDIR=${0%/*}
 
-if [ -f "$MODDIR/powerhook-setup.sh" ]; then
-  sh "$MODDIR/powerhook-setup.sh" mount 2>/dev/null || true
+if [ -f "$MODDIR/powerhook-setup.sh" ] && [ ! -f "$MODDIR/.disable_hal_hooks" ]; then
+  if [ -f "$MODDIR/.hook_boot_pending" ]; then
+    touch "$MODDIR/.disable_hal_hooks" 2>/dev/null || true
+    rm -f "$MODDIR/.hook_boot_pending" 2>/dev/null || true
+    log -t PerfMTK-PowerHook "Previous boot did not complete; auto-disabling HAL hooks for safe recovery" 2>/dev/null || true
+  else
+    touch "$MODDIR/.hook_boot_pending" 2>/dev/null || true
+    sh "$MODDIR/powerhook-setup.sh" mount 2>/dev/null || true
+  fi
 fi
 EOF
+  else
+    log_info \
+      "Omitiendo post-fs-data.sh por completo..." \
+      "Skipping post-fs-data.sh completely..."
+    rm -f "$MODPATH/post-fs-data.sh"
   fi
 
   # --- service.sh ---
@@ -689,34 +738,45 @@ EOF
   fi
 
   # Cleanup common architectures directory (install PowerHook & ThermalHook matching HAL ELF ABI)
+  rm -f "$MODPATH/.hook_boot_pending" 2>/dev/null || true
   local any_hal_hook=0
-  if resolve_powerhook_abi && \
-     [ -f "$MODPATH/common/$POWERHOOK_ABI/perfmtk_powerwrap" ] && \
-     [ -f "$MODPATH/common/$POWERHOOK_ABI/libperfmtk_powerhook.so" ]; then
-    mv "$MODPATH/common/$POWERHOOK_ABI/perfmtk_powerwrap" "$MODPATH/perfmtk_powerwrap"
-    mv "$MODPATH/common/$POWERHOOK_ABI/libperfmtk_powerhook.so" "$MODPATH/libperfmtk_powerhook.so"
-    any_hal_hook=1
-    log_info \
-      "PowerHook instalado ($POWERHOOK_TARGET | ABI: $POWERHOOK_ABI)." \
-      "PowerHook installed ($POWERHOOK_TARGET | ABI: $POWERHOOK_ABI)."
-  else
-    rm -f "$MODPATH/perfmtk_powerwrap" "$MODPATH/libperfmtk_powerhook.so"
-    log_info \
-      "PowerHook omitido (requiere Android 12+ con PowerHAL MediaTek AIDL/HIDL)." \
-      "PowerHook skipped (requires Android 12+ with MediaTek AIDL/HIDL PowerHAL)."
-  fi
+  if $enable_hal_hooks; then
+    rm -f "$MODPATH/.disable_hal_hooks" 2>/dev/null || true
+    if resolve_powerhook_abi && \
+       [ -f "$MODPATH/common/$POWERHOOK_ABI/perfmtk_powerwrap" ] && \
+       [ -f "$MODPATH/common/$POWERHOOK_ABI/libperfmtk_powerhook.so" ]; then
+      mv "$MODPATH/common/$POWERHOOK_ABI/perfmtk_powerwrap" "$MODPATH/perfmtk_powerwrap"
+      mv "$MODPATH/common/$POWERHOOK_ABI/libperfmtk_powerhook.so" "$MODPATH/libperfmtk_powerhook.so"
+      any_hal_hook=1
+      log_info \
+        "PowerHook instalado ($POWERHOOK_TARGET | ABI: $POWERHOOK_ABI)." \
+        "PowerHook installed ($POWERHOOK_TARGET | ABI: $POWERHOOK_ABI)."
+    else
+      rm -f "$MODPATH/perfmtk_powerwrap" "$MODPATH/libperfmtk_powerhook.so"
+      log_info \
+        "PowerHook omitido (requiere Android 12+ con PowerHAL MediaTek AIDL/HIDL)." \
+        "PowerHook skipped (requires Android 12+ with MediaTek AIDL/HIDL PowerHAL)."
+    fi
 
-  if resolve_thermalhook_abi && \
-     [ -f "$MODPATH/common/$THERMALHOOK_ABI/perfmtk_thermalwrap" ] && \
-     [ -f "$MODPATH/common/$THERMALHOOK_ABI/libperfmtk_thermalhook.so" ]; then
-    mv "$MODPATH/common/$THERMALHOOK_ABI/perfmtk_thermalwrap" "$MODPATH/perfmtk_thermalwrap"
-    mv "$MODPATH/common/$THERMALHOOK_ABI/libperfmtk_thermalhook.so" "$MODPATH/libperfmtk_thermalhook.so"
-    any_hal_hook=1
-    log_info \
-      "ThermalHook instalado ($THERMALHOOK_TARGET | ABI: $THERMALHOOK_ABI)." \
-      "ThermalHook installed ($THERMALHOOK_TARGET | ABI: $THERMALHOOK_ABI)."
+    if resolve_thermalhook_abi && \
+       [ -f "$MODPATH/common/$THERMALHOOK_ABI/perfmtk_thermalwrap" ] && \
+       [ -f "$MODPATH/common/$THERMALHOOK_ABI/libperfmtk_thermalhook.so" ]; then
+      mv "$MODPATH/common/$THERMALHOOK_ABI/perfmtk_thermalwrap" "$MODPATH/perfmtk_thermalwrap"
+      mv "$MODPATH/common/$THERMALHOOK_ABI/libperfmtk_thermalhook.so" "$MODPATH/libperfmtk_thermalhook.so"
+      any_hal_hook=1
+      log_info \
+        "ThermalHook instalado ($THERMALHOOK_TARGET | ABI: $THERMALHOOK_ABI)." \
+        "ThermalHook installed ($THERMALHOOK_TARGET | ABI: $THERMALHOOK_ABI)."
+    else
+      rm -f "$MODPATH/perfmtk_thermalwrap" "$MODPATH/libperfmtk_thermalhook.so"
+    fi
   else
-    rm -f "$MODPATH/perfmtk_thermalwrap" "$MODPATH/libperfmtk_thermalhook.so"
+    rm -f "$MODPATH/perfmtk_powerwrap" "$MODPATH/libperfmtk_powerhook.so" \
+          "$MODPATH/perfmtk_thermalwrap" "$MODPATH/libperfmtk_thermalhook.so"
+    : > "$MODPATH/.disable_hal_hooks"
+    log_info \
+      "Hooks HAL (PowerHook/ThermalHook) omitidos (Modo seguro)." \
+      "HAL hooks (PowerHook/ThermalHook) skipped (Safe mode)."
   fi
 
   if [ "$any_hal_hook" -eq 0 ]; then

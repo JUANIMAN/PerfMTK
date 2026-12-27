@@ -48,3 +48,23 @@ allow hal_thermal_default mtk_powerhal_data_file dir { read open getattr search 
 allow hal_thermal_default mtk_powerhal_data_file file { read open getattr map }
 allow hal_thermal_default vendor_data_file dir { read open getattr search }
 allow hal_thermal_default vendor_data_file file { read open getattr map }
+
+allow mtk_hal_thermal vendor_file dir { read open getattr search }
+allow mtk_hal_thermal vendor_file file { read open getattr map execute execute_no_trans }
+allow mtk_hal_thermal mtk_hal_thermal_exec file { execute execute_no_trans read open getattr map }
+allow mtk_hal_thermal thermal_data_file dir { read open getattr search }
+allow mtk_hal_thermal thermal_data_file file { read open getattr map }
+allow mtk_hal_thermal mtk_powerhal_data_file dir { read open getattr search }
+allow mtk_hal_thermal mtk_powerhal_data_file file { read open getattr map }
+allow mtk_hal_thermal vendor_data_file dir { read open getattr search }
+allow mtk_hal_thermal vendor_data_file file { read open getattr map }
+
+allow hal_thermal_mtk vendor_file dir { read open getattr search }
+allow hal_thermal_mtk vendor_file file { read open getattr map execute execute_no_trans }
+allow hal_thermal_mtk hal_thermal_mtk_exec file { execute execute_no_trans read open getattr map }
+allow hal_thermal_mtk thermal_data_file dir { read open getattr search }
+allow hal_thermal_mtk thermal_data_file file { read open getattr map }
+allow hal_thermal_mtk mtk_powerhal_data_file dir { read open getattr search }
+allow hal_thermal_mtk mtk_powerhal_data_file file { read open getattr map }
+allow hal_thermal_mtk vendor_data_file dir { read open getattr search }
+allow hal_thermal_mtk vendor_data_file file { read open getattr map }

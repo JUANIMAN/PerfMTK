@@ -124,6 +124,9 @@ read_elf_class() {
 }
 
 mount_powerhook_overlay() {
+  # Guard: respect explicit opt-out / bootloop self-recovery fuse.
+  [ -f "$MODDIR/.disable_hal_hooks" ] && return 0
+
   # Guard: only mount on Android 12+ (SDK >= 31) with a tested AIDL/HIDL PowerHAL binary.
   local sdk
   sdk="$(getprop ro.build.version.sdk 2>/dev/null | tr -cd '[:digit:]')"

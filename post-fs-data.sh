@@ -47,7 +47,14 @@ write /proc/sys/kernel/sched_util_clamp_min_rt_default 0
 # Low-latency default qdisc (network_driver captures stock tcp/socket sysctls before tuning)
 write /proc/sys/net/core/default_qdisc fq_codel
 
-# PerfMTK PowerHAL LD_PRELOAD overlay
-if [ -f "$MODDIR/powerhook-setup.sh" ]; then
-  sh "$MODDIR/powerhook-setup.sh" mount 2>/dev/null || true
+# PerfMTK PowerHAL / ThermalHAL LD_PRELOAD overlay (with 1-boot self-recovery fuse)
+if [ -f "$MODDIR/powerhook-setup.sh" ] && [ ! -f "$MODDIR/.disable_hal_hooks" ]; then
+  if [ -f "$MODDIR/.hook_boot_pending" ]; then
+    touch "$MODDIR/.disable_hal_hooks" 2>/dev/null || true
+    rm -f "$MODDIR/.hook_boot_pending" 2>/dev/null || true
+    log -t PerfMTK-PowerHook "Previous boot did not complete; auto-disabling HAL hooks for safe recovery" 2>/dev/null || true
+  else
+    touch "$MODDIR/.hook_boot_pending" 2>/dev/null || true
+    sh "$MODDIR/powerhook-setup.sh" mount 2>/dev/null || true
+  fi
 fi

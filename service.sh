@@ -71,6 +71,9 @@ fi
 # Wait for boot completion
 resetprop -w sys.boot_completed 0
 
+# Clear HAL hook boot-pending fuse once Android finishes booting cleanly
+rm -f "$MODDIR/.hook_boot_pending" 2>/dev/null || true
+
 # Ensure initial hardware configs exist and are non-corrupt
 if [ ! -s "$MODDIR/config/device.conf" ] || ! grep -q "POLICY_0_PATH" "$MODDIR/config/device.conf" 2>/dev/null; then
   "$MODDIR/system/bin/perfmtk" -d >/dev/null 2>&1
