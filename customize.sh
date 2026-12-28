@@ -609,6 +609,50 @@ resolve_thermalhook_abi() {
   return 0
 }
 
+detect_hal_domain() {
+  local path="$1"
+  local fallback="$2"
+  local ctx="" dom=""
+  ctx=$(stat -c '%C' "$path" 2>/dev/null)
+  case "$ctx" in
+    u:object_r:*_exec:*) ;;
+    *) ctx=$(ls -dZ "$path" 2>/dev/null | awk '{for(i=1;i<=NF;i++) if($i ~ /^u:object_r:.*_exec:/) {print $i; exit}}') ;;
+  esac
+  case "$ctx" in
+    u:object_r:*_exec:*)
+      dom=${ctx#u:object_r:}
+      dom=${dom%%_exec:*}
+      case "$dom" in
+        ''|*[!a-zA-Z0-9_]*) echo "$fallback" ;;
+        *) echo "$dom" ;;
+      esac
+      ;;
+    *) echo "$fallback" ;;
+  esac
+}
+
+append_hal_sepolicy() {
+  local rule_file="$1"
+  local dom="$2"
+  local is_thermal="$3"
+  [ -f "$rule_file" ] || return 0
+  [ -n "$dom" ] || return 0
+  {
+    printf '\n# PerfMTK HAL hook (%s)\n' "$dom"
+    printf 'allow %s vendor_file dir { read open getattr search }\n' "$dom"
+    printf 'allow %s vendor_file file { read open getattr map execute execute_no_trans }\n' "$dom"
+    printf 'allow %s %s_exec file { execute execute_no_trans read open getattr map }\n' "$dom" "$dom"
+    if [ "$is_thermal" -eq 1 ]; then
+      printf 'allow %s thermal_data_file dir { read open getattr search }\n' "$dom"
+      printf 'allow %s thermal_data_file file { read open getattr map }\n' "$dom"
+    fi
+    printf 'allow %s mtk_powerhal_data_file dir { read open getattr search }\n' "$dom"
+    printf 'allow %s mtk_powerhal_data_file file { read open getattr map }\n' "$dom"
+    printf 'allow %s vendor_data_file dir { read open getattr search }\n' "$dom"
+    printf 'allow %s vendor_data_file file { read open getattr map }\n' "$dom"
+  } >> "$rule_file" 2>/dev/null || true
+}
+
 # Install module files
 install_module() {
   log_info \
@@ -747,6 +791,9 @@ EOF
        [ -f "$MODPATH/common/$POWERHOOK_ABI/libperfmtk_powerhook.so" ]; then
       mv "$MODPATH/common/$POWERHOOK_ABI/perfmtk_powerwrap" "$MODPATH/perfmtk_powerwrap"
       mv "$MODPATH/common/$POWERHOOK_ABI/libperfmtk_powerhook.so" "$MODPATH/libperfmtk_powerhook.so"
+      local pwr_dom
+      pwr_dom=$(detect_hal_domain "/vendor/bin/hw/$POWERHOOK_TARGET" "mtk_hal_power")
+      append_hal_sepolicy "$MODPATH/sepolicy.rule" "$pwr_dom" 0
       any_hal_hook=1
       log_info \
         "PowerHook instalado ($POWERHOOK_TARGET | ABI: $POWERHOOK_ABI)." \
@@ -763,6 +810,9 @@ EOF
        [ -f "$MODPATH/common/$THERMALHOOK_ABI/libperfmtk_thermalhook.so" ]; then
       mv "$MODPATH/common/$THERMALHOOK_ABI/perfmtk_thermalwrap" "$MODPATH/perfmtk_thermalwrap"
       mv "$MODPATH/common/$THERMALHOOK_ABI/libperfmtk_thermalhook.so" "$MODPATH/libperfmtk_thermalhook.so"
+      local thm_dom
+      thm_dom=$(detect_hal_domain "/vendor/bin/hw/$THERMALHOOK_TARGET" "hal_thermal_default")
+      append_hal_sepolicy "$MODPATH/sepolicy.rule" "$thm_dom" 1
       any_hal_hook=1
       log_info \
         "ThermalHook instalado ($THERMALHOOK_TARGET | ABI: $THERMALHOOK_ABI)." \
