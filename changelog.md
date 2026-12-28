@@ -1,10 +1,12 @@
 # Changelog
 
-## v18.1
+## v18.2
 
-- **Optional PowerHook & ThermalHook Selector (Custom Mode)**: Choose whether to install HAL hooks (`VOL+` install / `VOL-` safe mode) during Custom Mode installation.
-- **Safe Express Mode Android Gating**: Express Mode now enables HAL hooks automatically only on verified Android 14–16 (`SDK 34–36`), automatically skipping them on MIUI 14 / Android ≤ 13 (`SDK <= 33`) and Android 17+ (`SDK >= 37`) to prevent bootloops.
-- **1-Boot Bootloop Self-Recovery Fuse**: `post-fs-data.sh` writes `.hook_boot_pending` before mounting the HAL overlay and `service.sh` clears it on `sys.boot_completed=1`; if a boot ever fails to complete, the next boot automatically creates `.disable_hal_hooks` and skips the overlay.
-- **Dynamic `sepolicy.rule` Generation (Android 10 / Legacy Boot Fix)**: `sepolicy.rule` ships with base socket/SurfaceFlinger rules only (~1.3 KiB), and `customize.sh` appends rules only for the exact installed PowerHAL/ThermalHAL SELinux domains (`< 2.7 KiB` with hooks, `~1.3 KiB` without hooks), fixing the Android 10 (`begonia` / crDroid 6.27) boot regression caused by unused `mtk_hal_thermal` / `hal_thermal_mtk` rules pushing the file past 4 KiB.
-- **Legacy MT6785 / Kernel 4.14 Telemetry Fix**: Normalized `helio-dvfsrc/dvfsrc_dump` `DDR` values (Hz/kHz/MHz, with 16-line scan limit) and added `g_cur_opp_freq` parsing for `/proc/gpufreq/gpufreq_var_dump` plus 64-bit safe devfreq/GED/gpufreqv2 parsing so legacy devices report accurate DRAM and GPU frequencies instead of raw kHz or `N/A`.
-- **Manager Compatibility**: Fully compatible with `PerfMTK Manager v10.0.0` (no ABI changes).
+- **MediaTek GPU Compatibility Overhaul**:
+  - Fixed `loading_base_dvfs_step` ratchet bug: removed the `= 4` (`0x0004`) default that zeroed `ultra_low_step_size` and locked GPUs at max OPP in `balanced` / `powersave` / `powersave+` on non-CSF Mali GPUs. Explicit overrides now capture stock in **hex base 16**, preserve the high byte, write uncached, and restore on reset.
+  - Added multi-generation working GPU OPP probing (`stack_working_opp_table` → `gpu_working_opp_table` → `gpufreq_opp_dump` → `devfreq`), descending sort/deduplication, and `gpu_type = "devfreq"` detection when `/proc/gpufreq*` is absent — populating all OPPs on devices without devfreq.
+  - Fixed `/proc/gpufreqv2/limit_table` verb (`"ignore"` → `"switch"`), stopped blind lossy `timer_base_dvfs_margin = 798/0` writes, preserved stock `is_GED_KPI_enabled` in `powersave`/`powersave+`, gated `dvfs_loading_mode` to Mali CSF (`mcu_shader_pwroff_timeout_ns`), captured/restored `dcs_mode`, kept `GPU_GOVERNOR="dummy"` on proxy devfreq, and updated `gpu_op_probe()` to accept `gpufreqv2`/`gpufreq` without devfreq.
+  - Updated `gpufreq_status` fallback telemetry to prioritize `[STACK OPP]`/`[STACK-OPP]` and support Linux `6.12` `[GPU-OPP]`.
+  - Added legacy Linux `3.18`–`4.14` fallbacks: shared GED HAL path resolver (`/sys/kernel/ged/hal` → `/sys/kernel/debug/ged/hal` → `/d/ged/hal`), `/proc/gpufreq/gpufreq_limited_thermal_ignore` (without touching PMIC `*_oc_ignore` / `*_low_batt_*` fuses), tabular `helio-dvfsrc/dvfsrc_opp_table` parsing (`[OPPxx]: ... <khz> khz`) for DRAM bounds and OPP release count, and debugfs/procfs `fpsgo_status` fallback in `render_booster`.
+  - **Note for upgrading users on devices with empty GPU bounds**: run `su -c "perfmtk --reprobe"` (or reinstall the module) so `device.conf` picks up the working OPP table.
+- **Manager Compatibility**: Fully compatible with `PerfMTK Manager v10.0.1` (no ABI changes).
