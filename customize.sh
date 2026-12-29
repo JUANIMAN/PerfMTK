@@ -166,7 +166,7 @@ configure_system_props() {
   elif [ "$total_ram_mb" -le 5200 ]; then
     # ----------------------------------------------------------------
     #  4 GB RAM (Standard Mid Target)
-    # ----------------------------------------------------------------    
+    # ----------------------------------------------------------------
     replace_property "ro.config.low_ram" "false" "$prop_file"
     replace_property "dalvik.vm.usap_pool_enabled" "true" "$prop_file"
     replace_property "dalvik.vm.usap_pool_size_max" "4" "$prop_file"
@@ -216,11 +216,11 @@ set_mod_config() {
   local brand_lc is_xiaomi=false
   brand_lc=$(printf '%s' "$BRAND" | tr '[:upper:]' '[:lower:]')
   case "$brand_lc" in
-    xiaomi|redmi|poco) is_xiaomi=true ;;
+    xiaomi | redmi | poco) is_xiaomi=true ;;
   esac
   if ! $is_xiaomi; then
-    if [ -n "$(getprop ro.miui.ui.version.name 2>/dev/null)" ] || \
-       [ -n "$(getprop ro.mi.os.version.name 2>/dev/null)" ]; then
+    if [ -n "$(getprop ro.miui.ui.version.name 2>/dev/null)" ] ||
+      [ -n "$(getprop ro.mi.os.version.name 2>/dev/null)" ]; then
       is_xiaomi=true
     fi
   fi
@@ -325,7 +325,7 @@ choose_install_mode() {
 
   local custom_mode=false
   local manual_express=false
-  
+
   wait_volume_key "$delay"
   case "$?" in
     1) custom_mode=true ;;
@@ -501,8 +501,8 @@ restore_config() {
   # Migrate unmodified legacy balanced VM presets to stock zRAM retention defaults (100/50/0/0/100)
   for bal_conf in "$config_dir/profiles/balanced.conf" "$config_dir/balanced.conf"; do
     [ -f "$bal_conf" ] || continue
-    if (grep -q '^SWAPPINESS=60$' "$bal_conf" 2>/dev/null || grep -q '^SWAPPINESS=50$' "$bal_conf" 2>/dev/null) && \
-       grep -q '^MGLRU_MIN_TTL_MS=500$' "$bal_conf" 2>/dev/null; then
+    if (grep -q '^SWAPPINESS=60$' "$bal_conf" 2>/dev/null || grep -q '^SWAPPINESS=50$' "$bal_conf" 2>/dev/null) &&
+      grep -q '^MGLRU_MIN_TTL_MS=500$' "$bal_conf" 2>/dev/null; then
       sed -i \
         -e 's/^SWAPPINESS=.*$/SWAPPINESS=100/' \
         -e 's/^WATERMARK_SCALE_FACTOR=.*$/WATERMARK_SCALE_FACTOR=50/' \
@@ -534,8 +534,8 @@ restore_config() {
   # Migrate legacy v17.3 performance.conf where both bypass flags were enabled
   for perf_conf in "$config_dir/profiles/performance.conf" "$config_dir/performance.conf"; do
     [ -f "$perf_conf" ] || continue
-    if grep -q '^BYPASS_CHARGE_THROTTLE=true$' "$perf_conf" 2>/dev/null && \
-       grep -q '^HARDWARE_CHARGE_BYPASS=true$' "$perf_conf" 2>/dev/null; then
+    if grep -q '^BYPASS_CHARGE_THROTTLE=true$' "$perf_conf" 2>/dev/null &&
+      grep -q '^HARDWARE_CHARGE_BYPASS=true$' "$perf_conf" 2>/dev/null; then
       sed -i 's/^BYPASS_CHARGE_THROTTLE=true$/BYPASS_CHARGE_THROTTLE=false/' "$perf_conf" 2>/dev/null || true
       log_info \
         "Migrando performance.conf legacy (BYPASS_CHARGE_THROTTLE=false con bypass por hardware)..." \
@@ -623,7 +623,7 @@ detect_hal_domain() {
       dom=${ctx#u:object_r:}
       dom=${dom%%_exec:*}
       case "$dom" in
-        ''|*[!a-zA-Z0-9_]*) echo "$fallback" ;;
+        '' | *[!a-zA-Z0-9_]*) echo "$fallback" ;;
         *) echo "$dom" ;;
       esac
       ;;
@@ -760,7 +760,7 @@ EOF
   mkdir -p "$MODPATH/system/bin"
   if [ -f "$MODPATH/common/$ABI/perfmtkd" ]; then
     mv "$MODPATH/common/$ABI/perfmtkd" "$MODPATH/system/bin/perfmtkd"
-    ln -sf "system/bin/perfmtkd" "$MODPATH/perfmtkd" 2>/dev/null || \
+    ln -sf "system/bin/perfmtkd" "$MODPATH/perfmtkd" 2>/dev/null ||
       cp -f "$MODPATH/system/bin/perfmtkd" "$MODPATH/perfmtkd"
   fi
 
@@ -786,9 +786,9 @@ EOF
   local any_hal_hook=0
   if $enable_hal_hooks; then
     rm -f "$MODPATH/.disable_hal_hooks" 2>/dev/null || true
-    if resolve_powerhook_abi && \
-       [ -f "$MODPATH/common/$POWERHOOK_ABI/perfmtk_powerwrap" ] && \
-       [ -f "$MODPATH/common/$POWERHOOK_ABI/libperfmtk_powerhook.so" ]; then
+    if resolve_powerhook_abi &&
+      [ -f "$MODPATH/common/$POWERHOOK_ABI/perfmtk_powerwrap" ] &&
+      [ -f "$MODPATH/common/$POWERHOOK_ABI/libperfmtk_powerhook.so" ]; then
       mv "$MODPATH/common/$POWERHOOK_ABI/perfmtk_powerwrap" "$MODPATH/perfmtk_powerwrap"
       mv "$MODPATH/common/$POWERHOOK_ABI/libperfmtk_powerhook.so" "$MODPATH/libperfmtk_powerhook.so"
       local pwr_dom
@@ -805,9 +805,9 @@ EOF
         "PowerHook skipped (requires Android 12+ with MediaTek AIDL/HIDL PowerHAL)."
     fi
 
-    if resolve_thermalhook_abi && \
-       [ -f "$MODPATH/common/$THERMALHOOK_ABI/perfmtk_thermalwrap" ] && \
-       [ -f "$MODPATH/common/$THERMALHOOK_ABI/libperfmtk_thermalhook.so" ]; then
+    if resolve_thermalhook_abi &&
+      [ -f "$MODPATH/common/$THERMALHOOK_ABI/perfmtk_thermalwrap" ] &&
+      [ -f "$MODPATH/common/$THERMALHOOK_ABI/libperfmtk_thermalhook.so" ]; then
       mv "$MODPATH/common/$THERMALHOOK_ABI/perfmtk_thermalwrap" "$MODPATH/perfmtk_thermalwrap"
       mv "$MODPATH/common/$THERMALHOOK_ABI/libperfmtk_thermalhook.so" "$MODPATH/libperfmtk_thermalhook.so"
       local thm_dom
@@ -838,7 +838,7 @@ EOF
   # Permissions
   set_perm_recursive "$MODPATH"            0 0    0755 0644
   set_perm_recursive "$MODPATH/system/bin" 0 2000 0755 0755
-  
+
   [ -f "$MODPATH/powerhook-setup.sh" ] && set_perm "$MODPATH/powerhook-setup.sh" 0 2000 0755
   [ -f "$MODPATH/perfmtk_powerwrap" ] && set_perm "$MODPATH/perfmtk_powerwrap" 0 2000 0755
   [ -f "$MODPATH/perfmtk_thermalwrap" ] && set_perm "$MODPATH/perfmtk_thermalwrap" 0 2000 0755

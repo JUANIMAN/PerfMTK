@@ -40,7 +40,7 @@ LMKD_SNAP="/data/adb/perfmtk_backup/lmkd_orig.conf"
 if [ -f "$LMKD_SNAP" ]; then
   while IFS='=' read -r k v; do
     case "$k" in
-      ''|\#*) continue ;;
+      '' | \#*) continue ;;
       persist.device_config.lmkd_native.*)
         if [ "$v" = "__UNSET__" ] || [ -z "$v" ]; then
           resetprop -p -d "$k" 2>/dev/null || true
@@ -62,6 +62,28 @@ else
   done
 fi
 setprop lmkd.reinit 1 2>/dev/null || true
+
+# Restore persistent per-game am compat downscale overrides
+DOWNSCALE_SNAP="/data/adb/perfmtk_backup/downscale_orig.conf"
+if [ -f "$DOWNSCALE_SNAP" ]; then
+  DOWNSCALE_TMP="/dev/.perfmtk_downscale_cleanup.conf"
+  cp "$DOWNSCALE_SNAP" "$DOWNSCALE_TMP" 2>/dev/null
+  (
+    waited=0
+    while [ "$(getprop sys.boot_completed 2>/dev/null)" != "1" ] && [ "$waited" -lt 60 ]; do
+      sleep 1
+      waited=$((waited + 1))
+    done
+    while IFS='|' read -r pkg pct || [ -n "$pkg" ]; do
+      case "$pkg" in '' | \#*) continue ;; esac
+      [ -n "$pct" ] || continue
+      am compat reset DOWNSCALED "$pkg" 2>/dev/null || true
+      am compat reset "DOWNSCALE_${pct}" "$pkg" 2>/dev/null || true
+    done < "$DOWNSCALE_TMP"
+    rm -f "$DOWNSCALE_TMP" 2>/dev/null
+  ) >/dev/null 2>&1 &
+fi
+
 rm -rf /data/adb/perfmtk_backup 2>/dev/null
 
 # Clean up PerfMTK PowerHAL overlay and shared gate

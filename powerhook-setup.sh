@@ -60,7 +60,9 @@ has_any_orig_binary() {
 detect_candidate_in_list() {
   local cand
   for cand in $1; do
-    [ -x "$TARGET_DIR/$cand" ] && { echo "$cand"; return 0; }
+    [ -x "$TARGET_DIR/$cand" ] && {
+      echo "$cand"; return 0
+    }
   done
   return 1
 }
@@ -85,7 +87,9 @@ detect_mounted_file() {
     fi
   fi
   for cand in $cand_list; do
-    [ -e "$TARGET_DIR/$cand.orig" ] && { echo "$TARGET_DIR/$cand.orig"; return 0; }
+    [ -e "$TARGET_DIR/$cand.orig" ] && {
+      echo "$TARGET_DIR/$cand.orig"; return 0
+    }
   done
   return 1
 }
@@ -142,12 +146,12 @@ mount_powerhook_overlay() {
   thermal_name="$(detect_thermal_name)"
 
   local has_power=0 has_thermal=0
-  if [ -n "$TARGET_NAME" ] && [ -x "$TARGET_DIR/$TARGET_NAME" ] && \
-     [ -f "$MODDIR/perfmtk_powerwrap" ] && [ -f "$MODDIR/$HOOK_NAME" ]; then
+  if [ -n "$TARGET_NAME" ] && [ -x "$TARGET_DIR/$TARGET_NAME" ] &&
+    [ -f "$MODDIR/perfmtk_powerwrap" ] && [ -f "$MODDIR/$HOOK_NAME" ]; then
     has_power=1
   fi
-  if [ -n "$thermal_name" ] && [ -x "$TARGET_DIR/$thermal_name" ] && \
-     [ -f "$MODDIR/perfmtk_thermalwrap" ] && [ -f "$MODDIR/$THERMAL_HOOK_NAME" ]; then
+  if [ -n "$thermal_name" ] && [ -x "$TARGET_DIR/$thermal_name" ] &&
+    [ -f "$MODDIR/perfmtk_thermalwrap" ] && [ -f "$MODDIR/$THERMAL_HOOK_NAME" ]; then
     has_thermal=1
   fi
   [ "$has_power" -eq 1 ] || [ "$has_thermal" -eq 1 ] || return 0
@@ -253,14 +257,14 @@ mount_powerhook_overlay() {
 }
 
 case "$ACTION" in
-  mount|--mount)
+  mount | --mount)
     mount_powerhook_overlay
     ;;
-  umount|unmount|--umount)
+  umount | unmount | --umount)
     umount_powerhook_overlay
     rm -rf "$STAGE_ROOT" 2>/dev/null || true
     ;;
-  status|--status)
+  status | --status)
     TARGET_ORIG="$(detect_mounted_orig)"
     thm_orig_st="$(detect_mounted_thermal_orig)"
     if is_overlay_mounted; then

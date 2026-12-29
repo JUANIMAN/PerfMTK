@@ -1,12 +1,9 @@
 # Changelog
 
-## v18.2
+## v18.3
 
-- **MediaTek GPU Compatibility Overhaul**:
-  - Fixed `loading_base_dvfs_step` ratchet bug: removed the `= 4` (`0x0004`) default that zeroed `ultra_low_step_size` and locked GPUs at max OPP in `balanced` / `powersave` / `powersave+` on non-CSF Mali GPUs. Explicit overrides now capture stock in **hex base 16**, preserve the high byte, write uncached, and restore on reset.
-  - Added multi-generation working GPU OPP probing (`stack_working_opp_table` → `gpu_working_opp_table` → `gpufreq_opp_dump` → `devfreq`), descending sort/deduplication, and `gpu_type = "devfreq"` detection when `/proc/gpufreq*` is absent — populating all OPPs on devices without devfreq.
-  - Fixed `/proc/gpufreqv2/limit_table` verb (`"ignore"` → `"switch"`), stopped blind lossy `timer_base_dvfs_margin = 798/0` writes, preserved stock `is_GED_KPI_enabled` in `powersave`/`powersave+`, gated `dvfs_loading_mode` to Mali CSF (`mcu_shader_pwroff_timeout_ns`), captured/restored `dcs_mode`, kept `GPU_GOVERNOR="dummy"` on proxy devfreq, and updated `gpu_op_probe()` to accept `gpufreqv2`/`gpufreq` without devfreq.
-  - Updated `gpufreq_status` fallback telemetry to prioritize `[STACK OPP]`/`[STACK-OPP]` and support Linux `6.12` `[GPU-OPP]`.
-  - Added legacy Linux `3.18`–`4.14` fallbacks: shared GED HAL path resolver (`/sys/kernel/ged/hal` → `/sys/kernel/debug/ged/hal` → `/d/ged/hal`), `/proc/gpufreq/gpufreq_limited_thermal_ignore` (without touching PMIC `*_oc_ignore` / `*_low_batt_*` fuses), tabular `helio-dvfsrc/dvfsrc_opp_table` parsing (`[OPPxx]: ... <khz> khz`) for DRAM bounds and OPP release count, and debugfs/procfs `fpsgo_status` fallback in `render_booster`.
-  - **Note for upgrading users on devices with empty GPU bounds**: run `su -c "perfmtk --reprobe"` (or reinstall the module) so `device.conf` picks up the working OPP table.
-- **Manager Compatibility**: Fully compatible with `PerfMTK Manager v10.0.1` (no ABI changes).
+- **Per-Profile `GED_KPI_ENABLE` Control**: Added `GED_KPI_ENABLE` (`-1` Auto/Stock default, `0` Off, `1` On) with stock capture, drift reinforcement, clean restore on reset, and `features.ged_kpi` capability reporting.
+- **Per-Game Resolution Downscaling (Android 12+)**: Added `downscale=0.30..0.90` (step `0.05`) using the native `am compat` backend (avoids OEM Game Turbo cropping), atomic ledger (`/data/adb/perfmtk_backup/downscale_orig.conf`), `perfmtk --reset-downscale` / IPC cleanup, `features.game_downscale` capability reporting, and automatic restoration on uninstall.
+- **Render Booster & Adaptive Budget Fixes**: Added periodic in-memory thread clone re-auditing for late-spawned render threads, removed the `reinforce_policy_max_freqs` conflict in `performance`, switched `adaptive_budget` to read `/sys/kernel/thermal/is_cpu_limit` directly (multi-SoC 2/3-cluster safe), normalized kHz/Hz GPU OPP units for non-devfreq SoCs, ensured clean `adaptive_budget` / `cpu_driver` state resets across profile switches, and added an O(1) idle fast-path.
+- **HAL Hooks, Security & Engine Hardening**: Tightened PowerHAL/ThermalHAL cmdline matching to reject stub/example binaries, reduced `libperfmtk_powerhook.so` RSS (`-256 KB`) with lock-free atomic seqlock reads and cached `libperfmtk_thermalhook.so` prefix fast-path, locked `@perfmtkd_ctrl` mutations to `root` + `PerfMTK Manager`, unified the cached `fpsgo_status` reader, and resolved thread-safety/concurrency issues across drivers.
+- **Companion Compatibility**: Designed for `PerfMTK Manager v10.1.0` and `PerfMTK-Hook v6.4`.

@@ -84,7 +84,7 @@ fi
 for bin_dir in /data/adb/ksu/bin /data/adb/ap/bin /data/adb/magisk; do
   if [ -d "$bin_dir" ]; then
     ln -sf "$MODDIR/system/bin/perfmtk" "$bin_dir/perfmtk" 2>/dev/null
-    [ -f "$MODDIR/system/bin/thermal_limit" ] && \
+    [ -f "$MODDIR/system/bin/thermal_limit" ] &&
       ln -sf "$MODDIR/system/bin/thermal_limit" "$bin_dir/thermal_limit" 2>/dev/null
   fi
 done
@@ -112,7 +112,7 @@ LMKD_SNAP="/data/adb/perfmtk_backup/lmkd_orig.conf"
 if [ -f "$LMKD_SNAP" ]; then
   while IFS='=' read -r k v; do
     case "$k" in
-      ''|\#*) continue ;;
+      '' | \#*) continue ;;
       persist.device_config.lmkd_native.*)
         if [ "$v" = "__UNSET__" ] || [ -z "$v" ]; then
           resetprop -p -d "$k" 2>/dev/null || true
@@ -149,4 +149,3 @@ if [ "$thermal_state" = "disabled" ]; then
   done
   "$MODDIR/system/bin/perfmtk" thermal disabled >/dev/null 2>&1
 fi
-
